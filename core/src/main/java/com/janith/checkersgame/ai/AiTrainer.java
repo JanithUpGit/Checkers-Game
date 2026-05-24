@@ -9,6 +9,7 @@ public class AiTrainer {
         Q,
         NEURAL,
         NEURAL_MINIMAX,
+        NEURAL_QTABLE,
         EVAL_NEURAL_MINIMAX;
 
         static ModelType from(String value) {
@@ -37,6 +38,8 @@ public class AiTrainer {
             trainNeural(games, output, opponentType, watch, searchDepth);
         } else if (modelType == ModelType.NEURAL_MINIMAX) {
             trainNeuralMinimax(games, output, watch, searchDepth, true);
+        } else if (modelType == ModelType.NEURAL_QTABLE) {
+            trainNeuralQTable(games, output, watch, searchDepth);
         } else if (modelType == ModelType.EVAL_NEURAL_MINIMAX) {
             trainNeuralMinimax(games, output, watch, searchDepth, false);
         } else {
@@ -143,6 +146,37 @@ public class AiTrainer {
         } else {
             System.out.println("Evaluation only. Neural minimax data was not changed: " + output.toAbsolutePath());
         }
+    }
+
+    private static void trainNeuralQTable(int games, Path output, boolean watch, int searchDepth) throws Exception {
+        NeuralNetworkModel model = NeuralNetworkModel.load(output);
+        QLearningModel qTableModel = QLearningModel.load(resolveQTeacherPath(output));
+        NeuralQTableTrainingGame trainingGame = new NeuralQTableTrainingGame(model, qTableModel, watch, searchDepth);
+
+        int wins = 0;
+        int losses = 0;
+        int draws = 0;
+        double reward = 0;
+
+        for (int game = 1; game <= games; game++) {
+            NeuralQTableTrainingGame.Result result = trainingGame.play();
+            reward += result.totalReward;
+
+            if (result.winner.equals(result.neuralPlayer)) {
+                wins++;
+            } else if (result.winner.equals(result.qTablePlayer)) {
+                losses++;
+            } else {
+                draws++;
+            }
+
+            if (game == 1 || game % 25 == 0 || game == games) {
+                printProgress(game, games, wins, losses, draws, reward, model);
+            }
+        }
+
+        model.save(output);
+        System.out.println("Saved neural vs Q-table learning data to: " + output.toAbsolutePath());
     }
 
     private static Path resolveQTeacherPath(Path neuralOutput) {

@@ -13,10 +13,11 @@ tasks.register('trainAi', JavaExec) {
   classpath = sourceSets.main.runtimeClasspath
   mainClass = 'com.janith.checkersgame.ai.AiTrainer'
   def aiModel = (project.findProperty('aiModel') ?: 'q').toString()
+  def trainsNeuralModel = aiModel == 'neural' || aiModel == 'neural_minimax' || aiModel == 'neural_qtable' || aiModel == 'eval_neural_minimax'
   args(
     (project.findProperty('games') ?: '1000').toString(),
     (project.findProperty('output') ?: (
-      aiModel == 'neural'
+      trainsNeuralModel
         ? "${rootProject.projectDir}/ai-training/neural-model.json"
         : "${rootProject.projectDir}/ai-training/q-values.json"
     )).toString(),

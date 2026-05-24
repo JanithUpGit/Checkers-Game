@@ -23,6 +23,7 @@ public class NeuralQTableTrainingGame {
     private final TerminalBoardView boardView = new TerminalBoardView();
     private final boolean watch;
     private double[] pendingFeatures;
+    private double pendingTrapReward;
     private String neuralPlayer;
     private String qTablePlayerName;
     private int gamesPlayed;
@@ -53,6 +54,7 @@ public class NeuralQTableTrainingGame {
         result.neuralPlayer = neuralPlayer;
         result.qTablePlayer = qTablePlayerName;
         pendingFeatures = null;
+        pendingTrapReward = 0;
 
         if (watch) {
             System.out.println("\nNew neural+minimax vs Q-table training game.");
@@ -92,6 +94,7 @@ public class NeuralQTableTrainingGame {
 
         try {
             List<int[]> movement = neuralMinimax.play(bord, neuralPlayer, qTablePlayerName);
+            pendingTrapReward = clamp(neuralMinimax.getLastTrapScore() / 500.0);
             if (watch) {
                 System.out.println("Neural+Minimax: " + boardView.movementText(movement));
                 boardView.print(bord);
@@ -101,6 +104,7 @@ public class NeuralQTableTrainingGame {
             result.totalReward -= 1;
             result.winner = qTablePlayerName;
             pendingFeatures = null;
+            pendingTrapReward = 0;
             return true;
         }
 
@@ -109,6 +113,7 @@ public class NeuralQTableTrainingGame {
             result.totalReward += 1;
             result.winner = neuralPlayer;
             pendingFeatures = null;
+            pendingTrapReward = 0;
             return true;
         }
         return false;
@@ -151,11 +156,12 @@ public class NeuralQTableTrainingGame {
         }
 
         double future = terminal ? 0 : scoreDiffReward(bord);
-        double target = clamp(reward + 0.90 * future);
+        double target = clamp(reward + pendingTrapReward + 0.90 * future);
         model.train(pendingFeatures, target);
         neuralMinimax.clearNeuralEvaluationCache();
-        result.totalReward += reward;
+        result.totalReward += reward + pendingTrapReward;
         pendingFeatures = null;
+        pendingTrapReward = 0;
     }
 
     private double scoreDiffReward(Bord bord) {

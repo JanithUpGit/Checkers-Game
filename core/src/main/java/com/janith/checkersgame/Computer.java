@@ -23,6 +23,8 @@ public class Computer extends Tools{
     private static final int WIN_SCORE = 100000;
     private static final int INVALID_BRANCH_SCORE = 50000;
     private static final int DEFAULT_NEURAL_EVALUATION_WEIGHT = 80;
+    private static final int TRAP_NET_WEIGHT = 140;
+    private static final int TRAP_TEMPTATION_BONUS = 35;
 
     public enum AiMode {
         Q_TABLE("QT"),
@@ -77,6 +79,7 @@ public class Computer extends Tools{
     Police newpolice = new Police();
 
     public boolean lastMovementIsTrap = false;
+    private int lastTrapScore;
 
     private static class SimulationState {
         String bordJson;
@@ -124,6 +127,10 @@ public class Computer extends Tools{
 
     public void clearNeuralEvaluationCache() {
         this.neuralScoreCache.clear();
+    }
+
+    public int getLastTrapScore() {
+        return lastTrapScore;
     }
 
     public List<int[]> findBestCapture(Bord bord , List<List<int[]>> autoCaptures,String attacker,String victim)throws Exception{
@@ -399,6 +406,85 @@ public class Computer extends Tools{
         return maximizing ? score : -score;
     }
 
+    public int trapStrategyBonus(Bord bord, List<int[]> movement, String player, String opponent) {
+        int netGain = trapNetGain(bord, movement, player, opponent);
+        if (netGain <= 0) {
+            return 0;
+        }
+        return netGain * TRAP_NET_WEIGHT + TRAP_TEMPTATION_BONUS;
+    }
+
+    private int trapNetGain(Bord bord, List<int[]> movement, String player, String opponent) {
+        if (movement == null || movement.isEmpty()) {
+            return 0;
+        }
+
+        SimulationState originalState = saveSimulationState(bord);
+        try {
+            arrayMove(bord, player, copyMovement(movement));
+            List<List<int[]>> opponentCaptures = getCaptureMovements(bord, opponent, player);
+            if (opponentCaptures.isEmpty()) {
+                return 0;
+            }
+
+            SimulationState afterBaitState = saveSimulationState(bord);
+            int bestNetGain = 0;
+            for (List<int[]> opponentCapture : opponentCaptures) {
+                try {
+                    int baitCost = quietCaptureValueCount(bord, opponentCapture);
+                    arrayMove(bord, opponent, copyMovement(opponentCapture));
+                    int followUpGain = bestCaptureValue(bord, player, opponent);
+                    bestNetGain = Math.max(bestNetGain, followUpGain - baitCost);
+                } catch (Exception ignored) {
+                    // Ignore invalid simulated trap lines.
+                } finally {
+                    restoreSimulationState(bord, afterBaitState);
+                }
+            }
+            return Math.max(0, bestNetGain);
+        } catch (Exception ignored) {
+            return 0;
+        } finally {
+            restoreSimulationState(bord, originalState);
+        }
+    }
+
+    private int bestCaptureValue(Bord bord, String attacker, String victim) {
+        int best = 0;
+        for (List<int[]> capture : getCaptureMovements(bord, attacker, victim)) {
+            best = Math.max(best, quietCaptureValueCount(bord, capture));
+        }
+        return best;
+    }
+
+    private List<List<int[]>> getCaptureMovements(Bord bord, String attacker, String victim) {
+        Tools tools = new Tools();
+        return tools.collectAllCapture(
+            bord,
+            tools.findCapturePieces(bord, attacker, victim),
+            attacker,
+            victim
+        );
+    }
+
+    private int quietCaptureValueCount(Bord bord, List<int[]> movement) {
+        int count = 0;
+        if (movement == null || movement.size() < 3) {
+            return count;
+        }
+
+        for (int i = 1; i < movement.size() - 1; i++) {
+            int[] position = movement.get(i);
+            Piece piece = bord.arrangedBord.get(position[0]).get(position[1]);
+            if (piece.superPrivilege || position[0] <= 2 || position[0] >= 9) {
+                count += 2;
+            } else {
+                count += 1;
+            }
+        }
+        return count;
+    }
+
     private List<int[]> findBestAiMovement(Bord bord, String computerPlayer, String humanPlayer) throws Exception {
         List<List<int[]>> legalMovements = getSearchMovements(bord, computerPlayer, humanPlayer, true);
         if (legalMovements.isEmpty()) {
@@ -411,8 +497,10 @@ public class Computer extends Tools{
 
         for (List<int[]> movement : legalMovements) {
             try {
+                int trapBonus = trapStrategyBonus(bord, movement, computerPlayer, humanPlayer);
                 arrayMove(bord, computerPlayer, copyMovement(movement));
                 int score = minimax(bord, difficulty.depth - 1, false, computerPlayer, humanPlayer, Integer.MIN_VALUE, Integer.MAX_VALUE);
+                score += trapBonus;
 
                 if (score > bestScore || (score == bestScore && isBetterTieBreak(movement, bestMovement, computerPlayer))) {
                     bestScore = score;
@@ -677,9 +765,10 @@ public class Computer extends Tools{
         for (List<int[]> movement : legalMovements) {
             try {
                 double tacticalScore = quickMovementScore(bord, movement, player1, player2, true) * 0.001;
+                double trapScore = trapStrategyBonus(bord, movement, player1, player2) * 0.004;
                 arrayMove(bord, player1, copyMovement(movement));
                 double score = model.predict(boardFeatures.encode(bord, player1, player2));
-                score += tacticalScore;
+                score += tacticalScore + trapScore;
                 if (score > bestScore) {
                     bestScore = score;
                     bestMovement = movement;
@@ -710,8 +799,9 @@ public class Computer extends Tools{
             System.out.println("AI mode = " + aiMode.getLabel());
             System.out.println("AI movement = "+movementText(bestOne));
         }
+        lastTrapScore = trapStrategyBonus(bord, bestOne, player1, player2);
         arrayMove(bord,player1,copyMovement(bestOne));
-        lastMovementIsTrap = false;
+        lastMovementIsTrap = lastTrapScore > 0;
         return bestOne;
 
     }
