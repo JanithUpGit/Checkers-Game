@@ -23,3 +23,6 @@ out/
 
 # Logs
 *.log
+
+# AI training output
+ai-training/
