@@ -12,10 +12,17 @@ tasks.register('trainAi', JavaExec) {
   description = 'Train the reinforcement learning checkers AI without opening the game window.'
   classpath = sourceSets.main.runtimeClasspath
   mainClass = 'com.janith.checkersgame.ai.AiTrainer'
+  def aiModel = (project.findProperty('aiModel') ?: 'q').toString()
   args(
     (project.findProperty('games') ?: '1000').toString(),
-    (project.findProperty('output') ?: "${rootProject.projectDir}/ai-training/q-values.json").toString(),
+    (project.findProperty('output') ?: (
+      aiModel == 'neural'
+        ? "${rootProject.projectDir}/ai-training/neural-model.json"
+        : "${rootProject.projectDir}/ai-training/q-values.json"
+    )).toString(),
     (project.findProperty('opponent') ?: 'random').toString(),
-    (project.findProperty('watch') ?: 'false').toString()
+    (project.findProperty('watch') ?: 'false').toString(),
+    aiModel,
+    (project.findProperty('depth') ?: '2').toString()
   )
 }

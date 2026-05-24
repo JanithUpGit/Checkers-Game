@@ -51,13 +51,13 @@ public class HybridNeuralPlayer {
         }
 
         double[] features = boardFeatures.encode(bord, player, opponent);
-        if (training && random.nextDouble() < model.getExplorationRate()) {
-            return new Decision(features, moveProvider.copyMovement(legalMoves.get(random.nextInt(legalMoves.size()))));
-        }
-
         List<int[]> teacherMove = chooseTeacherMove(bord, player, opponent);
         if (teacherMove != null && shouldTrustTeacher()) {
             return new Decision(features, teacherMove);
+        }
+
+        if (training && model.getGamesTrained() >= 5000 && random.nextDouble() < model.getExplorationRate()) {
+            return new Decision(features, moveProvider.copyMovement(legalMoves.get(random.nextInt(legalMoves.size()))));
         }
 
         List<int[]> bestMove = legalMoves.get(0);

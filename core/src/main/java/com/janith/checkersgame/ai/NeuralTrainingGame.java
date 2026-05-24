@@ -18,6 +18,9 @@ public class NeuralTrainingGame {
     private final NeuralNetworkModel model;
     private final LegalMoveProvider moveProvider = new LegalMoveProvider();
     private final HybridNeuralPlayer learner;
+    private final QLearningPlayer qTeacher;
+    private final boolean hasQTeacher;
+    private final BoardFeatures boardFeatures = new BoardFeatures();
     private final RandomMovePlayer randomOpponent;
     private final Computer minimaxOpponent = new Computer();
     private final TerminalBoardView boardView = new TerminalBoardView();
@@ -28,9 +31,17 @@ public class NeuralTrainingGame {
     private int beforePlayerScore;
     private int beforeComputerKings;
 
-    public NeuralTrainingGame(NeuralNetworkModel model, TrainingGame.OpponentType opponentType, boolean watch, int searchDepth) {
+    public NeuralTrainingGame(
+        NeuralNetworkModel model,
+        QLearningModel qTeacherModel,
+        TrainingGame.OpponentType opponentType,
+        boolean watch,
+        int searchDepth
+    ) {
         this.model = model;
         this.learner = new HybridNeuralPlayer(model, moveProvider, searchDepth);
+        this.qTeacher = new QLearningPlayer(qTeacherModel, moveProvider);
+        this.hasQTeacher = qTeacherModel.getKnownValues() > 0;
         this.randomOpponent = new RandomMovePlayer(moveProvider);
         this.opponentType = opponentType;
         this.watch = watch;
@@ -38,7 +49,7 @@ public class NeuralTrainingGame {
     }
 
     public Result play() {
-        Bord bord = new Bord("janith", "Computer");
+        Bord bord = new Bord("Computer", "janith");
         Result result = new Result();
         result.winner = "draw";
         pendingDecision = null;
@@ -50,10 +61,10 @@ public class NeuralTrainingGame {
 
         for (int moveCount = 1; moveCount <= MAX_MOVES; moveCount++) {
             result.moves = moveCount;
-            if (playOpponentTurn(bord, result)) {
+            if (playLearnerTurn(bord, result)) {
                 break;
             }
-            if (playLearnerTurn(bord, result)) {
+            if (playOpponentTurn(bord, result)) {
                 break;
             }
         }
@@ -66,19 +77,19 @@ public class NeuralTrainingGame {
     }
 
     private boolean playLearnerTurn(Bord bord, Result result) {
-        HybridNeuralPlayer.Decision decision = learner.chooseMove(bord, bord.player2, bord.player1, true);
+        HybridNeuralPlayer.Decision decision = chooseLearnerMove(bord);
         if (decision == null) {
-            result.winner = bord.player1;
+            result.winner = bord.player2;
             result.totalReward -= 1;
             return true;
         }
 
-        beforeComputerScore = bord.getScore(bord.player2);
-        beforePlayerScore = bord.getScore(bord.player1);
-        beforeComputerKings = countSuperPieces(bord, bord.player2);
+        beforeComputerScore = bord.getScore(bord.player1);
+        beforePlayerScore = bord.getScore(bord.player2);
+        beforeComputerKings = countSuperPieces(bord, bord.player1);
 
         try {
-            moveProvider.applyMove(bord, bord.player2, decision.movement);
+            moveProvider.applyMove(bord, bord.player1, decision.movement);
         } catch (Exception e) {
             model.train(decision.stateFeatures, -1);
             result.totalReward -= 1;
@@ -90,10 +101,10 @@ public class NeuralTrainingGame {
             boardView.print(bord);
         }
 
-        if (bord.getScore(bord.player2) >= 30) {
+        if (bord.getScore(bord.player1) >= 30) {
             model.train(decision.stateFeatures, 1);
             result.totalReward += 1;
-            result.winner = bord.player2;
+            result.winner = bord.player1;
             return true;
         }
 
@@ -101,17 +112,30 @@ public class NeuralTrainingGame {
         return false;
     }
 
+    private HybridNeuralPlayer.Decision chooseLearnerMove(Bord bord) {
+        if (hasQTeacher && model.getGamesTrained() < 20000) {
+            QLearningPlayer.Decision teacherDecision = qTeacher.chooseMove(bord, bord.player1, bord.player2, false);
+            if (teacherDecision != null) {
+                return new HybridNeuralPlayer.Decision(
+                    boardFeatures.encode(bord, bord.player1, bord.player2),
+                    teacherDecision.movement
+                );
+            }
+        }
+        return learner.chooseMove(bord, bord.player1, bord.player2, true);
+    }
+
     private boolean playOpponentTurn(Bord bord, Result result) {
         List<int[]> movement = chooseOpponentMove(bord);
         if (movement == null) {
-            result.winner = bord.player2;
+            result.winner = bord.player1;
             trainPendingMove(bord, result, 1, true);
             return true;
         }
 
         if (opponentType == TrainingGame.OpponentType.RANDOM) {
             try {
-                moveProvider.applyMove(bord, bord.player1, movement);
+                moveProvider.applyMove(bord, bord.player2, movement);
             } catch (Exception ignored) {
                 return false;
             }
@@ -122,8 +146,8 @@ public class NeuralTrainingGame {
             boardView.print(bord);
         }
 
-        if (bord.getScore(bord.player1) >= 30) {
-            result.winner = bord.player1;
+        if (bord.getScore(bord.player2) >= 30) {
+            result.winner = bord.player2;
             trainPendingMove(bord, result, -1, true);
             return true;
         }
@@ -135,12 +159,12 @@ public class NeuralTrainingGame {
     private List<int[]> chooseOpponentMove(Bord bord) {
         if (opponentType == TrainingGame.OpponentType.MINIMAX) {
             try {
-                return minimaxOpponent.play(bord, bord.player1, bord.player2);
+                return minimaxOpponent.play(bord, bord.player2, bord.player1);
             } catch (Exception e) {
                 return null;
             }
         }
-        return randomOpponent.chooseMove(bord, bord.player1, bord.player2);
+        return randomOpponent.chooseMove(bord, bord.player2, bord.player1);
     }
 
     private void trainPendingMove(Bord bord, Result result, double reward, boolean terminal) {
@@ -148,7 +172,7 @@ public class NeuralTrainingGame {
             result.totalReward += reward;
             return;
         }
-        double future = terminal ? 0 : learner.evaluateFuture(bord, bord.player2, bord.player1);
+        double future = terminal ? 0 : learner.evaluateFuture(bord, bord.player1, bord.player2);
         double target = clamp(reward + DISCOUNT * future);
         model.train(pendingDecision.stateFeatures, target);
         result.totalReward += reward;
@@ -156,18 +180,18 @@ public class NeuralTrainingGame {
     }
 
     private double shapedReward(Bord bord) {
-        double captured = (bord.getScore(bord.player2) - beforeComputerScore) / 8.0;
-        double lost = (bord.getScore(bord.player1) - beforePlayerScore) / 8.0;
-        double kings = (countSuperPieces(bord, bord.player2) - beforeComputerKings) * 0.25;
+        double captured = (bord.getScore(bord.player1) - beforeComputerScore) / 8.0;
+        double lost = (bord.getScore(bord.player2) - beforePlayerScore) / 8.0;
+        double kings = (countSuperPieces(bord, bord.player1) - beforeComputerKings) * 0.25;
         double mobility = (
-            moveProvider.getLegalMoves(bord, bord.player2, bord.player1).size()
-                - moveProvider.getLegalMoves(bord, bord.player1, bord.player2).size()
+            moveProvider.getLegalMoves(bord, bord.player1, bord.player2).size()
+                - moveProvider.getLegalMoves(bord, bord.player2, bord.player1).size()
         ) / 80.0;
         return clamp(captured - lost + kings + mobility);
     }
 
     private double scoreDiffReward(Bord bord) {
-        return clamp((bord.getScore(bord.player2) - bord.getScore(bord.player1)) / 30.0);
+        return clamp((bord.getScore(bord.player1) - bord.getScore(bord.player2)) / 30.0);
     }
 
     private int countSuperPieces(Bord bord, String player) {

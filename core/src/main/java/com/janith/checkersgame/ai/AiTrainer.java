@@ -1,5 +1,6 @@
 package com.janith.checkersgame.ai;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
@@ -75,7 +76,8 @@ public class AiTrainer {
         int searchDepth
     ) throws Exception {
         NeuralNetworkModel model = NeuralNetworkModel.load(output);
-        NeuralTrainingGame trainingGame = new NeuralTrainingGame(model, opponentType, watch, searchDepth);
+        QLearningModel qTeacherModel = QLearningModel.load(resolveQTeacherPath(output));
+        NeuralTrainingGame trainingGame = new NeuralTrainingGame(model, qTeacherModel, opponentType, watch, searchDepth);
 
         int wins = 0;
         int losses = 0;
@@ -101,6 +103,20 @@ public class AiTrainer {
 
         model.save(output);
         System.out.println("Saved neural learning data to: " + output.toAbsolutePath());
+    }
+
+    private static Path resolveQTeacherPath(Path neuralOutput) {
+        Path sibling = neuralOutput.resolveSibling("q-values.json");
+        if (Files.exists(sibling)) {
+            return sibling;
+        }
+
+        Path rootTrainingFile = Paths.get("..", "ai-training", "q-values.json");
+        if (Files.exists(rootTrainingFile)) {
+            return rootTrainingFile;
+        }
+
+        return Paths.get("ai-training", "q-values.json");
     }
 
     private static void printProgress(int game, int games, int wins, int losses, int draws, double reward, QLearningModel model) {
