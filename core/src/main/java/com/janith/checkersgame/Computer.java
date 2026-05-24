@@ -1,14 +1,25 @@
 package com.janith.checkersgame;
 
+import com.janith.checkersgame.ai.BoardFeatures;
+import com.janith.checkersgame.ai.BoardEncoder;
+import com.janith.checkersgame.ai.NeuralNetworkModel;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.stream.Collectors;
 
 public class Computer extends Tools{
     private static final int WIN_SCORE = 100000;
     private static final int INVALID_BRANCH_SCORE = 50000;
+    private static final int DEFAULT_NEURAL_EVALUATION_WEIGHT = 80;
     public enum AiDifficulty {
         EASY(1, 8),
         NORMAL(2, 12),
@@ -26,6 +37,13 @@ public class Computer extends Tools{
 
     private AiDifficulty difficulty = AiDifficulty.HARD;
     private boolean logMovements = true;
+    private boolean neuralEvaluationEnabled = true;
+    private int neuralEvaluationWeight = DEFAULT_NEURAL_EVALUATION_WEIGHT;
+    private boolean neuralModelLoadAttempted;
+    private NeuralNetworkModel neuralModel;
+    private final BoardFeatures boardFeatures = new BoardFeatures();
+    private final BoardEncoder boardEncoder = new BoardEncoder();
+    private final Map<String, Integer> neuralScoreCache = new HashMap<>();
     int captureTopRate;
     int trapTopRate;
     boolean captureFind ;
@@ -51,6 +69,25 @@ public class Computer extends Tools{
 
     public void setLogMovements(boolean logMovements) {
         this.logMovements = logMovements;
+    }
+
+    public void setNeuralEvaluationEnabled(boolean neuralEvaluationEnabled) {
+        this.neuralEvaluationEnabled = neuralEvaluationEnabled;
+    }
+
+    public void setNeuralEvaluationWeight(int neuralEvaluationWeight) {
+        this.neuralEvaluationWeight = Math.max(0, neuralEvaluationWeight);
+        this.neuralScoreCache.clear();
+    }
+
+    public void setNeuralModel(NeuralNetworkModel neuralModel) {
+        this.neuralModel = neuralModel;
+        this.neuralModelLoadAttempted = true;
+        this.neuralScoreCache.clear();
+    }
+
+    public void clearNeuralEvaluationCache() {
+        this.neuralScoreCache.clear();
     }
 
     public List<int[]> findBestCapture(Bord bord , List<List<int[]>> autoCaptures,String attacker,String victim)throws Exception{
@@ -408,6 +445,11 @@ public class Computer extends Tools{
     }
 
     private int evaluateBord(Bord bord, String computerPlayer, String humanPlayer) {
+        int heuristicScore = heuristicEvaluation(bord, computerPlayer, humanPlayer);
+        return heuristicScore + neuralEvaluationScore(bord, computerPlayer, humanPlayer, heuristicScore);
+    }
+
+    public int heuristicEvaluation(Bord bord, String computerPlayer, String humanPlayer) {
         int score = 0;
 
         for (int row = 0; row < bord.arrangedBord.size(); row++) {
@@ -434,6 +476,65 @@ public class Computer extends Tools{
         score += getLegalMovements(bord, computerPlayer, humanPlayer).size() * 6;
         score -= getLegalMovements(bord, humanPlayer, computerPlayer).size() * 6;
         return score;
+    }
+
+    private int neuralEvaluationScore(Bord bord, String computerPlayer, String humanPlayer, int heuristicScore) {
+        NeuralNetworkModel model = getNeuralModel();
+        if (model == null || model.getGamesTrained() <= 0) {
+            return 0;
+        }
+
+        String cacheKey = computerPlayer + "|" + humanPlayer + "|" + boardEncoder.encode(bord, computerPlayer);
+        Integer cachedScore = neuralScoreCache.get(cacheKey);
+        if (cachedScore != null) {
+            return cachedScore;
+        }
+
+        double prediction = model.predict(boardFeatures.encode(bord, computerPlayer, humanPlayer));
+        if (Math.abs(heuristicScore) > 80 && Math.signum(prediction) != Math.signum(heuristicScore)) {
+            return 0;
+        }
+
+        int score = (int) Math.round(prediction * neuralEvaluationWeight);
+        if (neuralScoreCache.size() > 100000) {
+            neuralScoreCache.clear();
+        }
+        neuralScoreCache.put(cacheKey, score);
+        return score;
+    }
+
+    private NeuralNetworkModel getNeuralModel() {
+        if (!neuralEvaluationEnabled) {
+            return null;
+        }
+        if (neuralModelLoadAttempted) {
+            return neuralModel;
+        }
+
+        neuralModelLoadAttempted = true;
+        for (Path path : neuralModelPaths()) {
+            if (Files.exists(path)) {
+                try {
+                    neuralModel = NeuralNetworkModel.load(path);
+                    if (logMovements) {
+                        System.out.println("Loaded neural minimax evaluator: " + path.toAbsolutePath());
+                    }
+                    return neuralModel;
+                } catch (IOException ignored) {
+                    // Fall back to the original minimax heuristic if the model cannot be loaded.
+                }
+            }
+        }
+        return null;
+    }
+
+    private List<Path> neuralModelPaths() {
+        return Arrays.asList(
+            Paths.get("ai-training", "neural-model-fixed.json"),
+            Paths.get("..", "ai-training", "neural-model-fixed.json"),
+            Paths.get("ai-training", "neural-model.json"),
+            Paths.get("..", "ai-training", "neural-model.json")
+        );
     }
 
     private int promotionValue(int row, Piece piece, String player1, String player2) {

@@ -4,7 +4,9 @@ import com.janith.checkersgame.Bord;
 import com.janith.checkersgame.Computer;
 import com.janith.checkersgame.Piece;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 public class NeuralTrainingGame {
     public static class Result {
@@ -30,6 +32,15 @@ public class NeuralTrainingGame {
     private int beforeComputerScore;
     private int beforePlayerScore;
     private int beforeComputerKings;
+
+    private static class SimulationState {
+        String bordJson;
+        int[] lastMovementEndPosition;
+        int[] lastMovementPiecePosition;
+        String lastMovementDid;
+        boolean lastMovementIsCapture;
+        List<int[]> lastDeletedPieces;
+    }
 
     public NeuralTrainingGame(
         NeuralNetworkModel model,
@@ -113,7 +124,7 @@ public class NeuralTrainingGame {
     }
 
     private HybridNeuralPlayer.Decision chooseLearnerMove(Bord bord) {
-        if (hasQTeacher && model.getGamesTrained() < 20000) {
+        if (hasQTeacher) {
             QLearningPlayer.Decision teacherDecision = qTeacher.chooseMove(bord, bord.player1, bord.player2, false);
             if (teacherDecision != null) {
                 return new HybridNeuralPlayer.Decision(
@@ -172,11 +183,29 @@ public class NeuralTrainingGame {
             result.totalReward += reward;
             return;
         }
-        double future = terminal ? 0 : learner.evaluateFuture(bord, bord.player1, bord.player2);
+        double future = terminal ? 0 : bestTeacherAwareFuture(bord);
         double target = clamp(reward + DISCOUNT * future);
         model.train(pendingDecision.stateFeatures, target);
         result.totalReward += reward;
         pendingDecision = null;
+    }
+
+    private double bestTeacherAwareFuture(Bord bord) {
+        if (hasQTeacher) {
+            QLearningPlayer.Decision teacherDecision = qTeacher.chooseMove(bord, bord.player1, bord.player2, false);
+            if (teacherDecision != null) {
+                SimulationState savedState = saveSimulationState(bord);
+                try {
+                    moveProvider.applyMove(bord, bord.player1, teacherDecision.movement);
+                    return scoreDiffReward(bord);
+                } catch (Exception ignored) {
+                    return 0;
+                } finally {
+                    restoreSimulationState(bord, savedState);
+                }
+            }
+        }
+        return learner.evaluateFuture(bord, bord.player1, bord.player2);
     }
 
     private double shapedReward(Bord bord) {
@@ -208,5 +237,35 @@ public class NeuralTrainingGame {
 
     private double clamp(double value) {
         return Math.max(-1.0, Math.min(1.0, value));
+    }
+
+    private SimulationState saveSimulationState(Bord bord) {
+        SimulationState state = new SimulationState();
+        state.bordJson = bord.savaBordJson();
+        state.lastMovementEndPosition = copyArray(bord.lastMovementEndPosition);
+        state.lastMovementPiecePosition = copyArray(bord.lastMovementPiecePosition);
+        state.lastMovementDid = bord.lastMovementDid;
+        state.lastMovementIsCapture = bord.lastMovementIsCapture;
+        state.lastDeletedPieces = copyMovement(bord.lastDeletedPieces);
+        return state;
+    }
+
+    private void restoreSimulationState(Bord bord, SimulationState state) {
+        bord.loadBordFromJson(state.bordJson);
+        bord.lastMovementEndPosition = copyArray(state.lastMovementEndPosition);
+        bord.lastMovementPiecePosition = copyArray(state.lastMovementPiecePosition);
+        bord.lastMovementDid = state.lastMovementDid;
+        bord.lastMovementIsCapture = state.lastMovementIsCapture;
+        bord.lastDeletedPieces = copyMovement(state.lastDeletedPieces);
+    }
+
+    private int[] copyArray(int[] array) {
+        return array == null ? null : Arrays.copyOf(array, array.length);
+    }
+
+    private List<int[]> copyMovement(List<int[]> movement) {
+        return movement == null ? null : movement.stream()
+            .map(this::copyArray)
+            .collect(Collectors.toList());
     }
 }

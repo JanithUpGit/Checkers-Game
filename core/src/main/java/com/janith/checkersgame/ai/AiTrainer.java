@@ -7,7 +7,9 @@ import java.nio.file.Paths;
 public class AiTrainer {
     private enum ModelType {
         Q,
-        NEURAL;
+        NEURAL,
+        NEURAL_MINIMAX,
+        EVAL_NEURAL_MINIMAX;
 
         static ModelType from(String value) {
             if (value == null) {
@@ -33,6 +35,10 @@ public class AiTrainer {
 
         if (modelType == ModelType.NEURAL) {
             trainNeural(games, output, opponentType, watch, searchDepth);
+        } else if (modelType == ModelType.NEURAL_MINIMAX) {
+            trainNeuralMinimax(games, output, watch, searchDepth, true);
+        } else if (modelType == ModelType.EVAL_NEURAL_MINIMAX) {
+            trainNeuralMinimax(games, output, watch, searchDepth, false);
         } else {
             trainQ(games, output, opponentType, watch);
         }
@@ -103,6 +109,40 @@ public class AiTrainer {
 
         model.save(output);
         System.out.println("Saved neural learning data to: " + output.toAbsolutePath());
+    }
+
+    private static void trainNeuralMinimax(int games, Path output, boolean watch, int searchDepth, boolean training) throws Exception {
+        NeuralNetworkModel model = NeuralNetworkModel.load(output);
+        NeuralMinimaxTrainingGame trainingGame = new NeuralMinimaxTrainingGame(model, watch, searchDepth, training);
+
+        int wins = 0;
+        int losses = 0;
+        int draws = 0;
+        double reward = 0;
+
+        for (int game = 1; game <= games; game++) {
+            NeuralMinimaxTrainingGame.Result result = trainingGame.play();
+            reward += result.totalReward;
+
+            if (result.winner.equals("Computer")) {
+                wins++;
+            } else if (result.winner.equals("janith")) {
+                losses++;
+            } else {
+                draws++;
+            }
+
+            if (game == 1 || game % 25 == 0 || game == games) {
+                printProgress(game, games, wins, losses, draws, reward, model);
+            }
+        }
+
+        if (training) {
+            model.save(output);
+            System.out.println("Saved neural minimax learning data to: " + output.toAbsolutePath());
+        } else {
+            System.out.println("Evaluation only. Neural minimax data was not changed: " + output.toAbsolutePath());
+        }
     }
 
     private static Path resolveQTeacherPath(Path neuralOutput) {

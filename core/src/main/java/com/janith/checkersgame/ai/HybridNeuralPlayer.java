@@ -84,7 +84,7 @@ public class HybridNeuralPlayer {
     }
 
     private boolean shouldTrustTeacher() {
-        return model.getGamesTrained() < 10000 || random.nextDouble() < 0.70;
+        return true;
     }
 
     private Computer.AiDifficulty teacherDifficulty(int depth) {
