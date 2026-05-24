@@ -2,7 +2,10 @@ package com.janith.checkersgame;
 
 import com.janith.checkersgame.ai.BoardFeatures;
 import com.janith.checkersgame.ai.BoardEncoder;
+import com.janith.checkersgame.ai.LegalMoveProvider;
 import com.janith.checkersgame.ai.NeuralNetworkModel;
+import com.janith.checkersgame.ai.QLearningModel;
+import com.janith.checkersgame.ai.QLearningPlayer;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -20,6 +23,24 @@ public class Computer extends Tools{
     private static final int WIN_SCORE = 100000;
     private static final int INVALID_BRANCH_SCORE = 50000;
     private static final int DEFAULT_NEURAL_EVALUATION_WEIGHT = 80;
+
+    public enum AiMode {
+        Q_TABLE("QT"),
+        NEURAL("NEURAL"),
+        NEURAL_MINIMAX("NUEMIN"),
+        MINIMAX("MINMAX");
+
+        private final String label;
+
+        AiMode(String label) {
+            this.label = label;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+    }
+
     public enum AiDifficulty {
         EASY(1, 8),
         NORMAL(2, 12),
@@ -36,11 +57,16 @@ public class Computer extends Tools{
     }
 
     private AiDifficulty difficulty = AiDifficulty.HARD;
+    private AiMode aiMode = AiMode.NEURAL_MINIMAX;
     private boolean logMovements = true;
     private boolean neuralEvaluationEnabled = true;
     private int neuralEvaluationWeight = DEFAULT_NEURAL_EVALUATION_WEIGHT;
     private boolean neuralModelLoadAttempted;
     private NeuralNetworkModel neuralModel;
+    private boolean qModelLoadAttempted;
+    private QLearningModel qModel;
+    private QLearningPlayer qLearningPlayer;
+    private final LegalMoveProvider legalMoveProvider = new LegalMoveProvider();
     private final BoardFeatures boardFeatures = new BoardFeatures();
     private final BoardEncoder boardEncoder = new BoardEncoder();
     private final Map<String, Integer> neuralScoreCache = new HashMap<>();
@@ -64,6 +90,16 @@ public class Computer extends Tools{
     public void setDifficulty(AiDifficulty difficulty) {
         if (difficulty != null) {
             this.difficulty = difficulty;
+        }
+    }
+
+    public AiMode getAiMode() {
+        return aiMode;
+    }
+
+    public void setAiMode(AiMode aiMode) {
+        if (aiMode != null) {
+            this.aiMode = aiMode;
         }
     }
 
@@ -446,7 +482,10 @@ public class Computer extends Tools{
 
     private int evaluateBord(Bord bord, String computerPlayer, String humanPlayer) {
         int heuristicScore = heuristicEvaluation(bord, computerPlayer, humanPlayer);
-        return heuristicScore + neuralEvaluationScore(bord, computerPlayer, humanPlayer, heuristicScore);
+        if (aiMode == AiMode.NEURAL_MINIMAX) {
+            return heuristicScore + neuralEvaluationScore(bord, computerPlayer, humanPlayer, heuristicScore);
+        }
+        return heuristicScore;
     }
 
     public int heuristicEvaluation(Bord bord, String computerPlayer, String humanPlayer) {
@@ -537,6 +576,36 @@ public class Computer extends Tools{
         );
     }
 
+    private QLearningModel getQModel() {
+        if (qModelLoadAttempted) {
+            return qModel;
+        }
+
+        qModelLoadAttempted = true;
+        for (Path path : qModelPaths()) {
+            if (Files.exists(path)) {
+                try {
+                    qModel = QLearningModel.load(path);
+                    qLearningPlayer = new QLearningPlayer(qModel, legalMoveProvider);
+                    if (logMovements) {
+                        System.out.println("Loaded Q-table model: " + path.toAbsolutePath());
+                    }
+                    return qModel;
+                } catch (IOException ignored) {
+                    // Fall back to minimax if Q-table data cannot be loaded.
+                }
+            }
+        }
+        return null;
+    }
+
+    private List<Path> qModelPaths() {
+        return Arrays.asList(
+            Paths.get("ai-training", "q-values.json"),
+            Paths.get("..", "ai-training", "q-values.json")
+        );
+    }
+
     private int promotionValue(int row, Piece piece, String player1, String player2) {
         if (piece.superPrivilege) {
             return 0;
@@ -578,12 +647,67 @@ public class Computer extends Tools{
             .collect(Collectors.joining(" -> "));
     }
 
+    private List<int[]> findQTableMovement(Bord bord, String player1, String player2) throws Exception {
+        if (getQModel() == null || qLearningPlayer == null) {
+            return findBestAiMovement(bord, player1, player2);
+        }
+
+        QLearningPlayer.Decision decision = qLearningPlayer.chooseMove(bord, player1, player2, false);
+        if (decision == null || decision.movement.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return copyMovement(decision.movement);
+    }
+
+    private List<int[]> findNeuralMovement(Bord bord, String player1, String player2) throws Exception {
+        NeuralNetworkModel model = getNeuralModel();
+        if (model == null || model.getGamesTrained() <= 0) {
+            return findBestAiMovement(bord, player1, player2);
+        }
+
+        List<List<int[]>> legalMovements = legalMoveProvider.getLegalMoves(bord, player1, player2);
+        if (legalMovements.isEmpty()) {
+            return new ArrayList<>();
+        }
+
+        double bestScore = Double.NEGATIVE_INFINITY;
+        List<int[]> bestMovement = legalMovements.get(0);
+        SimulationState savedState = saveSimulationState(bord);
+
+        for (List<int[]> movement : legalMovements) {
+            try {
+                double tacticalScore = quickMovementScore(bord, movement, player1, player2, true) * 0.001;
+                arrayMove(bord, player1, copyMovement(movement));
+                double score = model.predict(boardFeatures.encode(bord, player1, player2));
+                score += tacticalScore;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestMovement = movement;
+                }
+            } catch (Exception ignored) {
+                // Skip invalid generated moves.
+            } finally {
+                restoreSimulationState(bord, savedState);
+            }
+        }
+
+        return copyMovement(bestMovement);
+    }
+
     public List<int[]> play(Bord bord,String player1,String player2) throws Exception{
-        List<int[]> bestOne = findBestAiMovement(bord, player1, player2);
+        List<int[]> bestOne;
+        if (aiMode == AiMode.Q_TABLE) {
+            bestOne = findQTableMovement(bord, player1, player2);
+        } else if (aiMode == AiMode.NEURAL) {
+            bestOne = findNeuralMovement(bord, player1, player2);
+        } else {
+            bestOne = findBestAiMovement(bord, player1, player2);
+        }
         if (bestOne.isEmpty()) {
             throw new WrongMovement("Computer has no legal movement");
         }
         if (logMovements) {
+            System.out.println("AI mode = " + aiMode.getLabel());
             System.out.println("AI movement = "+movementText(bestOne));
         }
         arrayMove(bord,player1,copyMovement(bestOne));
