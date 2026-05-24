@@ -10,10 +10,13 @@ public class Player extends PlayBord{
     }
 
     public void input(List<int[]> movement,Bord bord) throws Exception {
+        bord.saveBordJson = bord.savaBordJson();
         try {
             arrayMove(bord,bord.player2,movement);
         }catch (Exception e){
-            bord.loadBordFromJson(bord.saveBordJson);
+            if (bord.saveBordJson != null) {
+                bord.loadBordFromJson(bord.saveBordJson);
+            }
             throw e;
         }
     }

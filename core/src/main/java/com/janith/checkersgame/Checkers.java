@@ -52,7 +52,7 @@ public class Checkers extends PlayerMovement {
     Player gamePlayer;
     Computer computer;
     Police police;
-    static int[] arrestedPiecePositionForComputer;
+    static int[] arrestedPiecePositionForComputer = new int[0];
     static int[] arrestedPiecePositionForPlayer = new int[0];
 
     List<int[]>playerMovement;
@@ -151,10 +151,16 @@ public class Checkers extends PlayerMovement {
                                 System.out.println("input Method error");
                                 System.out.println(e);
                             }
-                            if(arrestedPiecePositionForPlayer.length != 0){
+                            if(arrestedPiecePositionForPlayer.length >= 2){
                                 int index = listTools.findPosition2D(Checkers.bordPositions.get(Checkers.arrestedPiecePositionForPlayer[0]).get(Checkers.arrestedPiecePositionForPlayer[1]),Checkers.piecePositions);
-                                pieceMovement.startRemoveForPlayerArrestedPieces(index,removeDuration);
-                                Checkers.arrestedPiecePositionForPlayer = new int[2];
+                                if (index >= 0) {
+                                    pieceMovement.startRemoveForPlayerArrestedPieces(index,removeDuration);
+                                } else {
+                                    Checkers.playerMovementDone = true;
+                                    Checkers.computerMovementDone = false;
+                                    Checkers.lastMovementIsACapture = false;
+                                }
+                                Checkers.arrestedPiecePositionForPlayer = new int[0];
                             }else {
 
                                 Checkers.playerMovementDone = true;

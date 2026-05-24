@@ -364,11 +364,18 @@ public class PieceMovement extends Checkers {
                         this.count = 0;
                         this.movingPiece = false;
 
-                        if(Checkers.arrestedPiecePositionForComputer.length != 0){
+                        if(Checkers.arrestedPiecePositionForComputer.length >= 2){
                             int index = listTools.findPosition2D(Checkers.bordPositions.get(Checkers.arrestedPiecePositionForComputer[0]).get(Checkers.arrestedPiecePositionForComputer[1]),Checkers.piecePositions);
-                            startRemoveForComputerArrestedPieces(index,0.5f);
-                            System.out.println("arrested piece remove call computer");
-                            Checkers.arrestedPiecePositionForComputer = new int[2];
+                            if (index >= 0) {
+                                startRemoveForComputerArrestedPieces(index,0.5f);
+                                System.out.println("arrested piece remove call computer");
+                            } else {
+                                Checkers.computerMovementComplete = true;
+                                Checkers.computerMovementDone = true;
+                                Checkers.playerMovementDone = false;
+                                Checkers.lastMovementIsACapture = false;
+                            }
+                            Checkers.arrestedPiecePositionForComputer = new int[0];
 
 
                         }else {

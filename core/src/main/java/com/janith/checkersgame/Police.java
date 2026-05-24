@@ -11,7 +11,7 @@ public class Police extends Tools{
         String victim;
         if (lastMovementDid.equals(bord.player1)) victim = bord.player2;
         else victim = bord.player1;
-        collectAllCapture(bord, findCapturePieces(bord, lastMovementDid, victim), bord.lastMovementDid, victim);
+        collectAllCapture(bord, findCapturePieces(bord, lastMovementDid, victim), lastMovementDid, victim);
     }
 
     public int[] checkPoint2(Bord bord,int[] lastMovementEndPosition,String lastMovementDid,boolean lastMovementIsCapture ){
