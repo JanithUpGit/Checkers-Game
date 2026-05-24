@@ -39,6 +39,10 @@ public class TrainingGame {
     private final OpponentType opponentType;
     private final boolean watch;
     private QLearningPlayer.Decision lastLearnerDecision;
+    private QLearningPlayer.Decision pendingLearnerDecision;
+    private int pendingBeforeComputerScore;
+    private int pendingBeforePlayerScore;
+    private int pendingBeforeSuperPieces;
 
     public TrainingGame(QLearningModel model) {
         this(model, OpponentType.RANDOM, false);
@@ -58,6 +62,7 @@ public class TrainingGame {
         Result result = new Result();
         result.winner = "draw";
         lastLearnerDecision = null;
+        pendingLearnerDecision = null;
 
         if (watch) {
             System.out.println("\nNew training game. Opponent=" + opponentType);
@@ -90,9 +95,9 @@ public class TrainingGame {
         }
         lastLearnerDecision = decision;
 
-        int beforeComputerScore = bord.getScore(bord.player1);
-        int beforePlayerScore = bord.getScore(bord.player2);
-        int beforeSuperPieces = countSuperPieces(bord, bord.player1);
+        pendingBeforeComputerScore = bord.getScore(bord.player1);
+        pendingBeforePlayerScore = bord.getScore(bord.player2);
+        pendingBeforeSuperPieces = countSuperPieces(bord, bord.player1);
 
         try {
             moveProvider.applyMove(bord, bord.player1, decision.movement);
@@ -107,18 +112,17 @@ public class TrainingGame {
             boardView.print(bord);
         }
 
-        double reward = immediateReward(bord, beforeComputerScore, beforePlayerScore, beforeSuperPieces);
+        double reward = immediateReward(bord, pendingBeforeComputerScore, pendingBeforePlayerScore, pendingBeforeSuperPieces);
         if (bord.getScore(bord.player1) >= 30) {
             reward += 100;
             result.winner = bord.player1;
             model.update(decision.state, decision.action, reward, 0);
             result.totalReward += reward;
+            pendingLearnerDecision = null;
             return true;
         }
 
-        double futureValue = learner.bestFutureValue(bord, bord.player1, bord.player2);
-        model.update(decision.state, decision.action, reward, futureValue);
-        result.totalReward += reward;
+        pendingLearnerDecision = decision;
         return false;
     }
 
@@ -126,7 +130,7 @@ public class TrainingGame {
         List<int[]> movement = chooseOpponentMove(bord);
         if (movement == null) {
             result.winner = bord.player1;
-            result.totalReward += 100;
+            rewardPendingLearnerMove(bord, result, 100, true);
             return true;
         }
 
@@ -145,9 +149,10 @@ public class TrainingGame {
 
         if (bord.getScore(bord.player2) >= 30) {
             result.winner = bord.player2;
-            punishLastLearnerMove(result, -100);
+            rewardPendingLearnerMove(bord, result, -100, true);
             return true;
         }
+        rewardPendingLearnerMove(bord, result, 0, false);
         return false;
     }
 
@@ -184,16 +189,27 @@ public class TrainingGame {
     private void rewardTerminalDraw(Bord bord, Result result) {
         int scoreDiff = bord.getScore(bord.player1) - bord.getScore(bord.player2);
         double reward = scoreDiff * 5.0;
-        if (lastLearnerDecision != null) {
-            model.update(lastLearnerDecision.state, lastLearnerDecision.action, reward, 0);
+        if (pendingLearnerDecision != null) {
+            model.update(pendingLearnerDecision.state, pendingLearnerDecision.action, reward, 0);
+            pendingLearnerDecision = null;
         }
         result.totalReward += reward;
     }
 
-    private void punishLastLearnerMove(Result result, double reward) {
-        if (lastLearnerDecision != null) {
-            model.update(lastLearnerDecision.state, lastLearnerDecision.action, reward, 0);
+    private void rewardPendingLearnerMove(Bord bord, Result result, double terminalReward, boolean terminal) {
+        if (pendingLearnerDecision != null) {
+            double reward = immediateReward(
+                bord,
+                pendingBeforeComputerScore,
+                pendingBeforePlayerScore,
+                pendingBeforeSuperPieces
+            ) + terminalReward;
+            double futureValue = terminal ? 0 : learner.bestFutureValue(bord, bord.player1, bord.player2);
+            model.update(pendingLearnerDecision.state, pendingLearnerDecision.action, reward, futureValue);
             result.totalReward += reward;
+            pendingLearnerDecision = null;
+        } else {
+            result.totalReward += terminalReward;
         }
     }
 
