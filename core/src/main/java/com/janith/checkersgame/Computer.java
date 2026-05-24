@@ -25,6 +25,7 @@ public class Computer extends Tools{
     }
 
     private AiDifficulty difficulty = AiDifficulty.HARD;
+    private boolean logMovements = true;
     int captureTopRate;
     int trapTopRate;
     boolean captureFind ;
@@ -46,6 +47,10 @@ public class Computer extends Tools{
         if (difficulty != null) {
             this.difficulty = difficulty;
         }
+    }
+
+    public void setLogMovements(boolean logMovements) {
+        this.logMovements = logMovements;
     }
 
     public List<int[]> findBestCapture(Bord bord , List<List<int[]>> autoCaptures,String attacker,String victim)throws Exception{
@@ -466,12 +471,20 @@ public class Computer extends Tools{
         return candidateEnd[0] < currentEnd[0];
     }
 
+    private String movementText(List<int[]> movement) {
+        return movement.stream()
+            .map(position -> position[0] + "," + position[1])
+            .collect(Collectors.joining(" -> "));
+    }
+
     public List<int[]> play(Bord bord,String player1,String player2) throws Exception{
         List<int[]> bestOne = findBestAiMovement(bord, player1, player2);
         if (bestOne.isEmpty()) {
             throw new WrongMovement("Computer has no legal movement");
         }
-        System.out.println("AI movement = "+bestOne);
+        if (logMovements) {
+            System.out.println("AI movement = "+movementText(bestOne));
+        }
         arrayMove(bord,player1,copyMovement(bestOne));
         lastMovementIsTrap = false;
         return bestOne;

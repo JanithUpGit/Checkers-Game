@@ -7,9 +7,13 @@ public class AiTrainer {
     public static void main(String[] args) throws Exception {
         int games = args.length > 0 ? Integer.parseInt(args[0]) : 1000;
         Path output = args.length > 1 ? Paths.get(args[1]) : Paths.get("ai-training", "q-values.json");
+        TrainingGame.OpponentType opponentType = args.length > 2
+            ? TrainingGame.OpponentType.from(args[2])
+            : TrainingGame.OpponentType.RANDOM;
+        boolean watch = args.length > 3 && Boolean.parseBoolean(args[3]);
 
         QLearningModel model = QLearningModel.load(output);
-        TrainingGame trainingGame = new TrainingGame(model);
+        TrainingGame trainingGame = new TrainingGame(model, opponentType, watch);
 
         int wins = 0;
         int losses = 0;

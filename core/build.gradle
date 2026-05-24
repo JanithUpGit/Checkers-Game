@@ -6,3 +6,16 @@ dependencies {
   // Add Gson dependency
   implementation 'com.google.code.gson:gson:2.10.1'
 }
+
+tasks.register('trainAi', JavaExec) {
+  group = 'ai'
+  description = 'Train the reinforcement learning checkers AI without opening the game window.'
+  classpath = sourceSets.main.runtimeClasspath
+  mainClass = 'com.janith.checkersgame.ai.AiTrainer'
+  args(
+    (project.findProperty('games') ?: '1000').toString(),
+    (project.findProperty('output') ?: "${rootProject.projectDir}/ai-training/q-values.json").toString(),
+    (project.findProperty('opponent') ?: 'random').toString(),
+    (project.findProperty('watch') ?: 'false').toString()
+  )
+}
