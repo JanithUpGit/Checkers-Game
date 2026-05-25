@@ -1,5 +1,7 @@
 package com.janith.checkersgame;
 
+import com.janith.checkersgame.ai.LinearBoardEvaluator;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -33,7 +35,9 @@ public class Computer extends Tools{
     boolean captureFind ;
     public String saveBordJsonForFreeMovement;
     Police newpolice = new Police();
+    private final LinearBoardEvaluator trainedEvaluator = new LinearBoardEvaluator();
     private String lastDecisionLog = "";
+    private boolean decisionLoggingEnabled = true;
 
     public boolean lastMovementIsTrap = false;
 
@@ -50,6 +54,10 @@ public class Computer extends Tools{
         if (difficulty != null) {
             this.difficulty = difficulty;
         }
+    }
+
+    public void setDecisionLoggingEnabled(boolean decisionLoggingEnabled) {
+        this.decisionLoggingEnabled = decisionLoggingEnabled;
     }
 
     public List<int[]> findBestCapture(Bord bord , List<List<int[]>> autoCaptures,String attacker,String victim)throws Exception{
@@ -528,6 +536,7 @@ public class Computer extends Tools{
         score -= getLegalMovements(bord, humanPlayer, computerPlayer).size() * 6;
         score += trapPotentialScore(bord, computerPlayer, humanPlayer);
         score -= trapPotentialScore(bord, humanPlayer, computerPlayer);
+        score += trainedEvaluator.evaluate(bord, computerPlayer, humanPlayer);
         return score;
     }
 
@@ -621,7 +630,9 @@ public class Computer extends Tools{
         if (bestOne.isEmpty()) {
             throw new WrongMovement("Computer has no legal movement");
         }
-        System.out.println(lastDecisionLog);
+        if (decisionLoggingEnabled) {
+            System.out.println(lastDecisionLog);
+        }
         arrayMove(bord,player1,copyMovement(bestOne));
         lastMovementIsTrap = false;
         return bestOne;

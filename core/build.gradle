@@ -6,3 +6,11 @@ dependencies {
   // Add Gson dependency
   implementation 'com.google.code.gson:gson:2.10.1'
 }
+
+tasks.register('trainAi', JavaExec) {
+  group = 'ai'
+  description = 'Train the hybrid checkers evaluator with self-play. Args: --args="<games> <learningRate> <outputPath>"'
+  classpath = sourceSets.main.runtimeClasspath
+  mainClass = 'com.janith.checkersgame.ai.SelfPlayTrainer'
+  workingDir = rootProject.projectDir
+}
