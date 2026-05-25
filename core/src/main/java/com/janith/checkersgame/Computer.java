@@ -9,6 +9,9 @@ import java.util.stream.Collectors;
 public class Computer extends Tools{
     private static final int WIN_SCORE = 100000;
     private static final int INVALID_BRANCH_SCORE = 50000;
+    private static final int TRAP_NET_WEIGHT = 55;
+    private static final int TRAP_SCORE_CAP = 180;
+    private static final int TRAP_CAPTURE_SEARCH_LIMIT = 8;
     public enum AiDifficulty {
         EASY(1, 8),
         NORMAL(2, 12),
@@ -523,7 +526,59 @@ public class Computer extends Tools{
 
         score += getLegalMovements(bord, computerPlayer, humanPlayer).size() * 6;
         score -= getLegalMovements(bord, humanPlayer, computerPlayer).size() * 6;
+        score += trapPotentialScore(bord, computerPlayer, humanPlayer);
+        score -= trapPotentialScore(bord, humanPlayer, computerPlayer);
         return score;
+    }
+
+    private int trapPotentialScore(Bord bord, String trapper, String opponent) {
+        Tools tools = new Tools();
+        List<List<int[]>> opponentCaptures = tools.collectAllCapture(
+            bord,
+            tools.findCapturePieces(bord, opponent, trapper),
+            opponent,
+            trapper
+        );
+
+        if (opponentCaptures.isEmpty()) {
+            return 0;
+        }
+
+        int worstNetGain = Integer.MAX_VALUE;
+        int checkedCaptures = 0;
+        SimulationState savedState = saveSimulationState(bord);
+
+        for (List<int[]> opponentCapture : opponentCaptures) {
+            if (checkedCaptures >= TRAP_CAPTURE_SEARCH_LIMIT) {
+                break;
+            }
+            checkedCaptures++;
+
+            try {
+                int opponentGain = Math.max(0, captureValueCount(bord, opponentCapture) - 1);
+                arrayMove(bord, opponent, copyMovement(opponentCapture));
+
+                List<List<int[]>> counterCaptures = tools.collectAllCapture(
+                    bord,
+                    tools.findCapturePieces(bord, trapper, opponent),
+                    trapper,
+                    opponent
+                );
+                List<int[]> bestCounterCapture = findMaxLenList(counterCaptures, bord);
+                int counterGain = Math.max(0, captureValueCount(bord, bestCounterCapture) - 1);
+
+                worstNetGain = Math.min(worstNetGain, counterGain - opponentGain);
+            } catch (Exception ignored) {
+                // A generated trap line can be stale after simulation; ignore it and keep evaluation stable.
+            } finally {
+                restoreSimulationState(bord, savedState);
+            }
+        }
+
+        if (worstNetGain <= 0 || worstNetGain == Integer.MAX_VALUE) {
+            return 0;
+        }
+        return Math.min(TRAP_SCORE_CAP, worstNetGain * TRAP_NET_WEIGHT);
     }
 
     private int promotionValue(int row, Piece piece, String player1, String player2) {
