@@ -18,6 +18,7 @@ import java.util.List;
 
 /** {@link com.badlogic.gdx.ApplicationListener} implementation shared by all platforms. */
 public class Checkers extends PlayerMovement {
+    private static final boolean PRINT_BOARD_IN_TERMINAL = false;
     public static int lastCapturePieceIndex;
     private OrthographicCamera camera;
     public float VIEWPORT_WIDTH = 1300f;
@@ -128,21 +129,17 @@ public class Checkers extends PlayerMovement {
                     touchPos = viewport.unproject(touchPos);
 
                     if (1050 <= touchPos.x && touchPos.x <= 1150 && 400 <= touchPos.y && touchPos.y <= 630) {
-                        System.out.println("computerSwitch clicked!");
                         SwitchClick = false;
                         if(lastMovementIsACapture) {
                             try {
                                 if (!playerMovement.isEmpty()) {
                                     // check bord for find current have to captures
                                     police.checkPoint1(bord, bord.player2);
-                                    System.out.println("player checkPoint1 done");
                                     gamePlayer.input(playerMovement, bord);
-                                    System.out.println("player input pass to backend done");
                                     if(bord.getScore(bord.player1) >= 30 ){
                                         gameEnded = true;
                                     }
                                     arrestedPiecePositionForPlayer = police.checkPoint2(bord, bord.lastMovementEndPosition, bord.lastMovementDid, bord.lastMovementIsCapture);
-                                    System.out.println("player checkPoint2 done");
                                     PlayerMovement.movement = new ArrayList<>();
 
                                 }
@@ -249,7 +246,9 @@ public class Checkers extends PlayerMovement {
 
                                 arrestedPiecePositionForPlayer = police.checkPoint2(bord, bord.lastMovementEndPosition, bord.lastMovementDid, bord.lastMovementIsCapture);
                                 PlayerMovement.movement = new ArrayList<>();
-                                bord.printPlayBord();
+                                if (PRINT_BOARD_IN_TERMINAL) {
+                                    bord.printPlayBord();
+                                }
                                 //playerMovementDone = true;
                                 //computerMovementDone = false;
                             }
@@ -286,8 +285,6 @@ public class Checkers extends PlayerMovement {
         camera.update();
         //changeWindowSize(width,height);
         viewport.update(width,height);
-        System.out.println(pieceSize);
-        System.out.println("w "+width +" H "+height);
 
     }
 
@@ -440,16 +437,11 @@ public class Checkers extends PlayerMovement {
             gameEnded = true;
         }else {
             // first computer movement
-            System.out.println("chance to computer to play ");
-
             try {
                 police.checkPoint1(bord, bord.player1);
                 List<int[]> computerMovement = computer.play(bord, bord.player1, bord.player2);
-                System.out.println("backend computer move done");
                 arrestedPiecePositionForComputer = police.checkPoint2(bord, bord.lastMovementEndPosition, bord.lastMovementDid, bord.lastMovementIsCapture);
-                System.out.println("arrestedPiecePositionForComputer done");
                 pieceMovement.startMove(computerMovement, bord.lastDeletedPieces, 0.5f);
-                System.out.println("frontend computer move done");
 
 
                 police.blast = new ArrayList<>();
@@ -458,12 +450,12 @@ public class Checkers extends PlayerMovement {
             } catch (Exception e) {
                 System.out.println("Computer - " + e);
                 //System.out.println("Computer second try to play");
-                System.out.println("GameEnded");
                     gameEnded = true;
 
             }
-            bord.printPlayBord();
-            System.out.println("Checkers class computer movement done");
+            if (PRINT_BOARD_IN_TERMINAL) {
+                bord.printPlayBord();
+            }
         }
     }
 

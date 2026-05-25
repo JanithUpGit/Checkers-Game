@@ -101,7 +101,6 @@ public class Tools extends PlayBord{
                 autoCaptures.add(copiedCap);
             };
         } catch (IndexOutOfBoundsException e) {
-            System.out.println("out of range");
         }
 
     }
@@ -533,7 +532,6 @@ public class Tools extends PlayBord{
 
                     ){
                         // super piece value
-                        System.out.println("find super piece capture");
                         currentLength += 2;
                     }
                 }
@@ -548,7 +546,6 @@ public class Tools extends PlayBord{
             int randomNumber = random.nextInt(maxSubLists.size());
             return maxSubLists.get(randomNumber);
         }else {
-            System.out.println("findMaxLenListCompleted");
             return new ArrayList<>();
 
         }
@@ -694,7 +691,6 @@ public class Tools extends PlayBord{
 
             }
         } catch (IndexOutOfBoundsException e) {
-            System.out.println("out of range m");
         }
     }
     public List<List<int[]>> scanMoveablePieces(Bord bord , String attacker){
@@ -730,7 +726,6 @@ public class Tools extends PlayBord{
 
             }
         }
-        System.out.println("capture value count : "+count);
         return count;
     }
 

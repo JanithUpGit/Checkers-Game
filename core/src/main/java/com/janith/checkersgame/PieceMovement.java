@@ -284,7 +284,6 @@ public class PieceMovement extends Checkers {
 //        Checkers.playerMovementDone = true;
         this.movements = movements;
         this.lastDelPieces = lastDelPieces;
-        System.out.println(lastDelPieces);
         if(count == 0) {
             this.startPositionIndex = movements.get(0); // Changed from getFirst() to get(0)
         }
@@ -323,9 +322,6 @@ public class PieceMovement extends Checkers {
         this.movingPiece = true;
         this.count++;
 
-        System.out.println("startMove method done ");
-
-
     }
 
     public void move() {
@@ -341,13 +337,11 @@ public class PieceMovement extends Checkers {
 
 
             if (t >= 1.0f) {
-                System.out.println("1.0f time completed");
                 if(bordPositions.size()-1 == listTools.findPosition3D(newPosition,bordPositions)[0] ) {
                     int index = listTools.findPosition2D(newPosition, piecePositions);
                     Checkers.pieces.set(index, new PieceMaker().pieceMaker("white_super_piece.png", "white"));
                 }
                 if (delPositionIndex >= 0) {
-                    System.out.println("restart remove");
                     startRemoveForComputer(delPositionIndex, 0.5f);
                     delPositionIndex = -1; // Avoid restarting removal if it has been started
 
@@ -355,12 +349,10 @@ public class PieceMovement extends Checkers {
                 } else {
 
                     if (movements.size() - 1 > count) {
-                        System.out.println("move method start remove");
                         this.startPositionIndex = new int[]{endPositionIndex[0], endPositionIndex[1]};
                         startMove(movements,lastDelPieces, 0.5f);
 
                     } else {
-                        System.out.println("move method check arrested piece");
                         this.count = 0;
                         this.movingPiece = false;
 
@@ -368,7 +360,6 @@ public class PieceMovement extends Checkers {
                             int index = listTools.findPosition2D(Checkers.bordPositions.get(Checkers.arrestedPiecePositionForComputer[0]).get(Checkers.arrestedPiecePositionForComputer[1]),Checkers.piecePositions);
                             if (index >= 0) {
                                 startRemoveForComputerArrestedPieces(index,0.5f);
-                                System.out.println("arrested piece remove call computer");
                             } else {
                                 Checkers.computerMovementComplete = true;
                                 Checkers.computerMovementDone = true;
@@ -379,7 +370,6 @@ public class PieceMovement extends Checkers {
 
 
                         }else {
-                            System.out.println("move method arrested piece not found");
                             Checkers.computerMovementComplete = true;
                             Checkers.computerMovementDone = true;
                             Checkers.playerMovementDone = false;
@@ -388,7 +378,6 @@ public class PieceMovement extends Checkers {
                         }
                     }
                 }
-                System.out.println("move method done");
             }
         }catch (Exception e){
             System.out.println(e);

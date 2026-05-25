@@ -30,6 +30,7 @@ public class Computer extends Tools{
     boolean captureFind ;
     public String saveBordJsonForFreeMovement;
     Police newpolice = new Police();
+    private String lastDecisionLog = "";
 
     public boolean lastMovementIsTrap = false;
 
@@ -288,14 +289,32 @@ public class Computer extends Tools{
         return tools.scanMoveablePieces(bord, attacker);
     }
 
+    private List<List<int[]>> getSearchMovements(Bord bord, String attacker, String victim) {
+        Tools tools = new Tools();
+        List<List<int[]>> captures = tools.collectAllCapture(
+            bord,
+            tools.findCapturePieces(bord, attacker, victim),
+            attacker,
+            victim
+        );
+        List<List<int[]>> movements = new ArrayList<>(captures);
+
+        if (!captures.isEmpty()) {
+            movements.addAll(tools.scanMoveablePieces(bord, attacker));
+            return movements;
+        }
+        return tools.scanMoveablePieces(bord, attacker);
+    }
+
     private List<List<int[]>> getSearchMovements(Bord bord, String attacker, String victim, boolean maximizing) {
-        List<List<int[]>> legalMovements = new ArrayList<>(getLegalMovements(bord, attacker, victim));
+        List<List<int[]>> legalMovements = new ArrayList<>(getSearchMovements(bord, attacker, victim));
+        boolean hasMandatoryCapture = !getMandatoryCaptures(bord, attacker, victim).isEmpty();
         legalMovements.sort((first, second) -> Integer.compare(
             quickMovementScore(bord, second, attacker, victim, maximizing),
             quickMovementScore(bord, first, attacker, victim, maximizing)
         ));
 
-        if (legalMovements.size() > difficulty.maxMoves) {
+        if (!hasMandatoryCapture && legalMovements.size() > difficulty.maxMoves) {
             return new ArrayList<>(legalMovements.subList(0, difficulty.maxMoves));
         }
         return legalMovements;
@@ -321,6 +340,80 @@ public class Computer extends Tools{
         return maximizing ? score : -score;
     }
 
+    private boolean sameMovement(List<int[]> first, List<int[]> second) {
+        if (first.size() != second.size()) {
+            return false;
+        }
+        for (int i = 0; i < first.size(); i++) {
+            if (!Arrays.equals(first.get(i), second.get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isMandatoryCaptureMovement(List<int[]> movement, List<List<int[]>> mandatoryCaptures) {
+        for (List<int[]> capture : mandatoryCaptures) {
+            if (sameMovement(movement, capture)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String formatMovement(Bord bord, List<int[]> movement) {
+        List<String> positions = new ArrayList<>();
+        for (int[] position : movement) {
+            positions.add(bord.bordPosition.get(position[0]).get(position[1]));
+        }
+        return String.join(" -> ", positions);
+    }
+
+    private String buildDecisionLog(Bord bord, List<int[]> movement, int score, List<List<int[]>> mandatoryCaptures) {
+        boolean captureAvailable = !mandatoryCaptures.isEmpty();
+        boolean selectedCapture = isMandatoryCaptureMovement(movement, mandatoryCaptures);
+        String movementType = selectedCapture ? "capture" : "normal move";
+        String reason;
+
+        if (captureAvailable && selectedCapture) {
+            reason = "capture selected because minimax score " + score + " is better than skipping capture";
+        } else if (captureAvailable) {
+            reason = "capture skipped because losing the missed-capture piece is better than the capture line, minimax score " + score;
+        } else {
+            reason = "no capture available, best positional move by minimax score " + score;
+        }
+        return "decision : " + movementType + " " + formatMovement(bord, movement) + " | reason : " + reason;
+    }
+
+    private List<List<int[]>> getMandatoryCaptures(Bord bord, String attacker, String victim) {
+        Tools tools = new Tools();
+        return tools.collectAllCapture(
+            bord,
+            tools.findCapturePieces(bord, attacker, victim),
+            attacker,
+            victim
+        );
+    }
+
+    private void applyMissedCapturePenalty(Bord bord, List<List<int[]>> mandatoryCaptures) {
+        if (mandatoryCaptures.isEmpty() || bord.lastMovementIsCapture) {
+            return;
+        }
+
+        List<int[]> bestCapture = findMaxLenList(mandatoryCaptures, bord);
+        int[] piecePosition = bestCapture.get(0);
+        if (bord.arrangedBord.get(piecePosition[0]).get(piecePosition[1]).toString().equals("Empty")) {
+            piecePosition = bord.lastMovementEndPosition;
+        }
+        bord.arrangedBord.get(piecePosition[0]).set(piecePosition[1], new EmptyPiece());
+    }
+
+    private void applySearchMovement(Bord bord, String attacker, String victim, List<int[]> movement) throws Exception {
+        List<List<int[]>> mandatoryCaptures = getMandatoryCaptures(bord, attacker, victim);
+        arrayMove(bord, attacker, copyMovement(movement));
+        applyMissedCapturePenalty(bord, mandatoryCaptures);
+    }
+
     private List<int[]> findBestAiMovement(Bord bord, String computerPlayer, String humanPlayer) throws Exception {
         List<List<int[]>> legalMovements = getSearchMovements(bord, computerPlayer, humanPlayer, true);
         if (legalMovements.isEmpty()) {
@@ -329,11 +422,12 @@ public class Computer extends Tools{
 
         int bestScore = Integer.MIN_VALUE;
         List<int[]> bestMovement = legalMovements.get(0);
+        List<List<int[]>> mandatoryCaptures = getMandatoryCaptures(bord, computerPlayer, humanPlayer);
         SimulationState savedState = saveSimulationState(bord);
 
         for (List<int[]> movement : legalMovements) {
             try {
-                arrayMove(bord, computerPlayer, copyMovement(movement));
+                applySearchMovement(bord, computerPlayer, humanPlayer, movement);
                 int score = minimax(bord, difficulty.depth - 1, false, computerPlayer, humanPlayer, Integer.MIN_VALUE, Integer.MAX_VALUE);
 
                 if (score > bestScore || (score == bestScore && isBetterTieBreak(movement, bestMovement, computerPlayer))) {
@@ -347,6 +441,7 @@ public class Computer extends Tools{
             }
         }
 
+        lastDecisionLog = buildDecisionLog(bord, bestMovement, bestScore, mandatoryCaptures);
         return copyMovement(bestMovement);
     }
 
@@ -369,7 +464,7 @@ public class Computer extends Tools{
             int bestScore = Integer.MIN_VALUE;
             for (List<int[]> movement : legalMovements) {
                 try {
-                    arrayMove(bord, attacker, copyMovement(movement));
+                    applySearchMovement(bord, attacker, victim, movement);
                     bestScore = Math.max(bestScore, minimax(bord, depth - 1, false, computerPlayer, humanPlayer, alpha, beta));
                     alpha = Math.max(alpha, bestScore);
                 } catch (Exception ignored) {
@@ -386,7 +481,7 @@ public class Computer extends Tools{
             int bestScore = Integer.MAX_VALUE;
             for (List<int[]> movement : legalMovements) {
                 try {
-                    arrayMove(bord, attacker, copyMovement(movement));
+                    applySearchMovement(bord, attacker, victim, movement);
                     bestScore = Math.min(bestScore, minimax(bord, depth - 1, true, computerPlayer, humanPlayer, alpha, beta));
                     beta = Math.min(beta, bestScore);
                 } catch (Exception ignored) {
@@ -471,7 +566,7 @@ public class Computer extends Tools{
         if (bestOne.isEmpty()) {
             throw new WrongMovement("Computer has no legal movement");
         }
-        System.out.println("AI movement = "+bestOne);
+        System.out.println(lastDecisionLog);
         arrayMove(bord,player1,copyMovement(bestOne));
         lastMovementIsTrap = false;
         return bestOne;
