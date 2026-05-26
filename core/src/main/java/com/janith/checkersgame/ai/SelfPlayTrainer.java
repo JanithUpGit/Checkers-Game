@@ -2,7 +2,11 @@ package com.janith.checkersgame.ai;
 
 import com.janith.checkersgame.Bord;
 import com.janith.checkersgame.Computer;
+import com.google.gson.Gson;
 
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -13,12 +17,14 @@ public class SelfPlayTrainer {
     private static final double DEFAULT_EXPLORATION_RATE = 0.18;
     private static final double TARGET_MARGIN_SCALE = 8.0;
     private static final String DEFAULT_OUTPUT_PATH = "ai-training/trained-evaluator.json";
+    private static final String DEFAULT_HUMAN_DATA_PATH = "ai-training/human-games.jsonl";
 
     public static void main(String[] args) throws Exception {
         int games = args.length > 0 ? Integer.parseInt(args[0]) : DEFAULT_GAMES;
         double learningRate = args.length > 1 ? Double.parseDouble(args[1]) : DEFAULT_LEARNING_RATE;
         String outputPath = args.length > 2 ? args[2] : DEFAULT_OUTPUT_PATH;
         double explorationRate = args.length > 3 ? Double.parseDouble(args[3]) : DEFAULT_EXPLORATION_RATE;
+        String humanDataPath = args.length > 4 ? args[4] : DEFAULT_HUMAN_DATA_PATH;
 
         LinearBoardEvaluator evaluator = new LinearBoardEvaluator(LinearBoardEvaluator.Model.createDefault());
         BoardFeatureExtractor extractor = evaluator.getExtractor();
@@ -51,8 +57,40 @@ public class SelfPlayTrainer {
             }
         }
 
+        int humanPositions = trainFromHumanGames(evaluator, humanDataPath, learningRate);
+        if (humanPositions > 0) {
+            evaluator.save(outputPath);
+            System.out.println("trained from human positions: " + humanPositions + " | data: " + humanDataPath);
+        }
+
         evaluator.save(outputPath);
         System.out.println("saved trained evaluator: " + outputPath);
+    }
+
+    private static int trainFromHumanGames(LinearBoardEvaluator evaluator, String path, double learningRate) {
+        File file = new File(path);
+        if (!file.exists()) {
+            return 0;
+        }
+
+        int count = 0;
+        Gson gson = new Gson();
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.trim().isEmpty()) {
+                    continue;
+                }
+                HumanGameRecorder.RecordedPosition position = gson.fromJson(line, HumanGameRecorder.RecordedPosition.class);
+                if (position != null && position.features != null) {
+                    evaluator.train(position.features, position.target, learningRate * 0.6);
+                    count++;
+                }
+            }
+        } catch (Exception e) {
+            System.out.println("human training data skipped: " + e.getMessage());
+        }
+        return count;
     }
 
     private static GameRecord playGame(BoardFeatureExtractor extractor, double explorationRate) throws Exception {

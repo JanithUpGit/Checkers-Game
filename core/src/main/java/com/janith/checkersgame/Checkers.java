@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import com.badlogic.gdx.utils.viewport.Viewport;
+import com.janith.checkersgame.ai.HumanGameRecorder;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -53,6 +54,7 @@ public class Checkers extends PlayerMovement {
     Player gamePlayer;
     Computer computer;
     Police police;
+    HumanGameRecorder humanGameRecorder;
     static int[] arrestedPiecePositionForComputer = new int[0];
     static int[] arrestedPiecePositionForPlayer = new int[0];
 
@@ -100,6 +102,7 @@ public class Checkers extends PlayerMovement {
         gamePlayer = new Player("janith");
         computer = new Computer();
         police = new Police();
+        humanGameRecorder = new HumanGameRecorder();
         lastTouchPos = new Vector2();
         bordTools = new Tools();
 
@@ -135,10 +138,12 @@ public class Checkers extends PlayerMovement {
                                 if (!playerMovement.isEmpty()) {
                                     // check bord for find current have to captures
                                     police.checkPoint1(bord, bord.player2);
+                                    humanGameRecorder.recordPosition(bord, bord.player2, bord.player1);
                                     gamePlayer.input(playerMovement, bord);
                                     computer.observePlayerMovement(playerMovement);
                                     if(bord.getScore(bord.player1) >= 30 ){
                                         gameEnded = true;
+                                        humanGameRecorder.finish(bord);
                                     }
                                     arrestedPiecePositionForPlayer = police.checkPoint2(bord, bord.lastMovementEndPosition, bord.lastMovementDid, bord.lastMovementIsCapture);
                                     PlayerMovement.movement = new ArrayList<>();
@@ -239,11 +244,13 @@ public class Checkers extends PlayerMovement {
                             if (!playerMovement.isEmpty()) {
                                 // check bord for find current have to captures
                                 police.checkPoint1(bord, bord.player2);
+                                humanGameRecorder.recordPosition(bord, bord.player2, bord.player1);
                                 gamePlayer.input(playerMovement, bord);
                                 computer.observePlayerMovement(playerMovement);
 
                                 if(bord.getScore(bord.player1) >= 30 ){
                                     gameEnded = true;
+                                    humanGameRecorder.finish(bord);
                                 }
 
                                 arrestedPiecePositionForPlayer = police.checkPoint2(bord, bord.lastMovementEndPosition, bord.lastMovementDid, bord.lastMovementIsCapture);
@@ -437,10 +444,12 @@ public class Checkers extends PlayerMovement {
 
         if(bord.getScore(bord.player2) >= 30 ){
             gameEnded = true;
+            humanGameRecorder.finish(bord);
         }else {
             // first computer movement
             try {
                 police.checkPoint1(bord, bord.player1);
+                humanGameRecorder.recordPosition(bord, bord.player1, bord.player2);
                 List<int[]> computerMovement = computer.play(bord, bord.player1, bord.player2);
                 arrestedPiecePositionForComputer = police.checkPoint2(bord, bord.lastMovementEndPosition, bord.lastMovementDid, bord.lastMovementIsCapture);
                 pieceMovement.startMove(computerMovement, bord.lastDeletedPieces, 0.5f);
