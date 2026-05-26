@@ -136,6 +136,7 @@ public class Checkers extends PlayerMovement {
                                     // check bord for find current have to captures
                                     police.checkPoint1(bord, bord.player2);
                                     gamePlayer.input(playerMovement, bord);
+                                    computer.observePlayerMovement(playerMovement);
                                     if(bord.getScore(bord.player1) >= 30 ){
                                         gameEnded = true;
                                     }
@@ -239,6 +240,7 @@ public class Checkers extends PlayerMovement {
                                 // check bord for find current have to captures
                                 police.checkPoint1(bord, bord.player2);
                                 gamePlayer.input(playerMovement, bord);
+                                computer.observePlayerMovement(playerMovement);
 
                                 if(bord.getScore(bord.player1) >= 30 ){
                                     gameEnded = true;

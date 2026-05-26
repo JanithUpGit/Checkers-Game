@@ -15,6 +15,7 @@ public class Computer extends Tools{
     private static final int TRAP_SCORE_CAP = 180;
     private static final int TRAP_CAPTURE_SEARCH_LIMIT = 8;
     private static final int DEFAULT_EXPLORATION_TOP_MOVES = 4;
+    private static final int MIN_TRAP_RESPONSE_GAIN = 1;
     public enum AiDifficulty {
         EASY(1, 8),
         NORMAL(2, 12),
@@ -43,6 +44,8 @@ public class Computer extends Tools{
     private double explorationRate = 0.0;
     private int explorationTopMoves = DEFAULT_EXPLORATION_TOP_MOVES;
     private final Random random = new Random();
+    private TrapPlan pendingTrapPlan;
+    private List<int[]> activatedTrapResponse = new ArrayList<>();
 
     public boolean lastMovementIsTrap = false;
 
@@ -65,6 +68,18 @@ public class Computer extends Tools{
         }
     }
 
+    private static class TrapPlan {
+        List<int[]> expectedHumanMovement;
+        List<int[]> responseMovement;
+        int netGain;
+
+        TrapPlan(List<int[]> expectedHumanMovement, List<int[]> responseMovement, int netGain) {
+            this.expectedHumanMovement = expectedHumanMovement;
+            this.responseMovement = responseMovement;
+            this.netGain = netGain;
+        }
+    }
+
     public void setDifficulty(AiDifficulty difficulty) {
         if (difficulty != null) {
             this.difficulty = difficulty;
@@ -82,6 +97,15 @@ public class Computer extends Tools{
     public void setExploration(double explorationRate, int explorationTopMoves) {
         this.explorationRate = Math.max(0.0, Math.min(1.0, explorationRate));
         this.explorationTopMoves = Math.max(1, explorationTopMoves);
+    }
+
+    public void observePlayerMovement(List<int[]> movement) {
+        if (pendingTrapPlan != null && sameMovement(movement, pendingTrapPlan.expectedHumanMovement)) {
+            activatedTrapResponse = copyMovement(pendingTrapPlan.responseMovement);
+        } else {
+            activatedTrapResponse = new ArrayList<>();
+        }
+        pendingTrapPlan = null;
     }
 
     public List<int[]> findBestCapture(Bord bord , List<List<int[]>> autoCaptures,String attacker,String victim)throws Exception{
@@ -661,15 +685,76 @@ public class Computer extends Tools{
         return candidateEnd[0] < currentEnd[0];
     }
 
+    private List<int[]> getActivatedTrapResponse(Bord bord, String computerPlayer, String humanPlayer) {
+        if (activatedTrapResponse.isEmpty()) {
+            return new ArrayList<>();
+        }
+
+        for (List<int[]> movement : getMandatoryCaptures(bord, computerPlayer, humanPlayer)) {
+            if (sameMovement(movement, activatedTrapResponse)) {
+                return copyMovement(activatedTrapResponse);
+            }
+        }
+
+        activatedTrapResponse = new ArrayList<>();
+        return new ArrayList<>();
+    }
+
+    private void rememberTrapPlan(Bord bord, String computerPlayer, String humanPlayer) {
+        pendingTrapPlan = null;
+        List<List<int[]>> humanCaptures = getMandatoryCaptures(bord, humanPlayer, computerPlayer);
+        if (humanCaptures.isEmpty()) {
+            return;
+        }
+
+        TrapPlan bestPlan = null;
+        SimulationState savedState = saveSimulationState(bord);
+
+        for (List<int[]> humanCapture : humanCaptures) {
+            try {
+                int humanGain = Math.max(0, captureValueCount(bord, humanCapture) - 1);
+                applySearchMovement(bord, humanPlayer, computerPlayer, humanCapture);
+
+                List<List<int[]>> counterCaptures = getMandatoryCaptures(bord, computerPlayer, humanPlayer);
+                List<int[]> response = findMaxLenList(counterCaptures, bord);
+                if (response.isEmpty()) {
+                    continue;
+                }
+
+                int counterGain = Math.max(0, captureValueCount(bord, response) - 1);
+                int netGain = counterGain - humanGain;
+                if (netGain >= MIN_TRAP_RESPONSE_GAIN && (bestPlan == null || netGain > bestPlan.netGain)) {
+                    bestPlan = new TrapPlan(copyMovement(humanCapture), copyMovement(response), netGain);
+                }
+            } catch (Exception ignored) {
+                // Trap memory is an optional tactical hint; invalid simulations should not affect normal AI.
+            } finally {
+                restoreSimulationState(bord, savedState);
+            }
+        }
+
+        pendingTrapPlan = bestPlan;
+    }
+
     public List<int[]> play(Bord bord,String player1,String player2) throws Exception{
-        List<int[]> bestOne = findBestAiMovement(bord, player1, player2);
+        List<int[]> bestOne = getActivatedTrapResponse(bord, player1, player2);
+        boolean usedTrapMemory = !bestOne.isEmpty();
+        if (!usedTrapMemory) {
+            bestOne = findBestAiMovement(bord, player1, player2);
+        }
         if (bestOne.isEmpty()) {
             throw new WrongMovement("Computer has no legal movement");
         }
         if (decisionLoggingEnabled) {
+            if (usedTrapMemory) {
+                lastDecisionLog = "decision : trap response " + formatMovement(bord, bestOne)
+                    + " | reason : player followed saved trap line";
+            }
             System.out.println(lastDecisionLog);
         }
         arrayMove(bord,player1,copyMovement(bestOne));
+        activatedTrapResponse = new ArrayList<>();
+        rememberTrapPlan(bord, player1, player2);
         lastMovementIsTrap = false;
         return bestOne;
 
