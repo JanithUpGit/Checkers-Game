@@ -15,6 +15,7 @@ public class Computer extends Tools{
     private static final int TRAP_SCORE_CAP = 180;
     private static final int TRAP_CAPTURE_SEARCH_LIMIT = 8;
     private static final int DEFAULT_EXPLORATION_TOP_MOVES = 4;
+    private static final int SUPER_STRATEGY_SCORE_CAP = 260;
     private static final int MIN_TRAP_RESPONSE_GAIN = 1;
     public enum AiDifficulty {
         EASY(1, 8),
@@ -592,12 +593,106 @@ public class Computer extends Tools{
 
         score += getLegalMovements(bord, computerPlayer, humanPlayer).size() * 6;
         score -= getLegalMovements(bord, humanPlayer, computerPlayer).size() * 6;
+        score += superPieceStrategyScore(bord, computerPlayer, humanPlayer);
+        score -= superPieceStrategyScore(bord, humanPlayer, computerPlayer);
         score += trapPotentialScore(bord, computerPlayer, humanPlayer);
         score -= trapPotentialScore(bord, humanPlayer, computerPlayer);
         if (trainedEvaluatorEnabled) {
             score += trainedEvaluator.evaluate(bord, computerPlayer, humanPlayer);
         }
         return score;
+    }
+
+    private int superPieceStrategyScore(Bord bord, String owner, String opponent) {
+        int score = 0;
+        List<int[]> endangeredSuperPieces = endangeredSuperPieces(bord, owner, opponent);
+
+        for (int row = 0; row < bord.arrangedBord.size(); row++) {
+            for (int col = 0; col < bord.arrangedBord.get(row).size(); col++) {
+                Piece piece = bord.arrangedBord.get(row).get(col);
+                if (!piece.team.equals(owner) || !piece.superPrivilege) {
+                    continue;
+                }
+
+                int[] position = new int[] {row, col};
+                if (containsPosition(endangeredSuperPieces, position)) {
+                    score -= 180;
+                }
+
+                score += superEscapeValue(bord, row, col);
+                score += superSupportValue(bord, row, col, owner);
+                score += superPressureValue(bord, row, col, opponent);
+                score += centerControlValue(row, col) * 2;
+                if (isEdge(row, col)) {
+                    score += 18;
+                }
+            }
+        }
+
+        return Math.max(-SUPER_STRATEGY_SCORE_CAP, Math.min(SUPER_STRATEGY_SCORE_CAP, score));
+    }
+
+    private List<int[]> endangeredSuperPieces(Bord bord, String owner, String opponent) {
+        List<int[]> endangered = new ArrayList<>();
+        for (List<int[]> capture : getMandatoryCaptures(bord, opponent, owner)) {
+            for (int i = 1; i < capture.size(); i++) {
+                int[] position = capture.get(i);
+                Piece piece = bord.arrangedBord.get(position[0]).get(position[1]);
+                if (piece.team.equals(owner) && piece.superPrivilege) {
+                    endangered.add(Arrays.copyOf(position, position.length));
+                }
+            }
+        }
+        return endangered;
+    }
+
+    private int superEscapeValue(Bord bord, int row, int col) {
+        int openDirections = 0;
+        int[][] directions = new int[][] {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        for (int[] direction : directions) {
+            int nextRow = row + direction[0];
+            int nextCol = col + direction[1];
+            if (isInsideBord(nextRow, nextCol)
+                && bord.arrangedBord.get(nextRow).get(nextCol).toString().equals("Empty")) {
+                openDirections++;
+            }
+        }
+        return openDirections * 16;
+    }
+
+    private int superSupportValue(Bord bord, int row, int col, String owner) {
+        int support = 0;
+        int[][] directions = new int[][] {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        for (int[] direction : directions) {
+            int nextRow = row + direction[0];
+            int nextCol = col + direction[1];
+            if (isInsideBord(nextRow, nextCol)
+                && bord.arrangedBord.get(nextRow).get(nextCol).team.equals(owner)) {
+                support += 14;
+            }
+        }
+        return support;
+    }
+
+    private int superPressureValue(Bord bord, int row, int col, String opponent) {
+        int pressure = 0;
+        int[][] directions = new int[][] {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        for (int[] direction : directions) {
+            int nextRow = row + direction[0];
+            int nextCol = col + direction[1];
+            for (int distance = 1; isInsideBord(nextRow, nextCol) && distance <= 4; distance++) {
+                Piece piece = bord.arrangedBord.get(nextRow).get(nextCol);
+                if (!piece.team.equals("none")) {
+                    if (piece.team.equals(opponent)) {
+                        pressure += Math.max(4, 18 - distance * 3);
+                    }
+                    break;
+                }
+                nextRow += direction[0];
+                nextCol += direction[1];
+            }
+        }
+        return pressure;
     }
 
     private int trapPotentialScore(Bord bord, String trapper, String opponent) {
@@ -671,6 +766,23 @@ public class Computer extends Tools{
 
     private int edgeSafetyValue(int row, int col) {
         return (row == 0 || row == 11 || col == 0 || col == 11) ? 12 : 0;
+    }
+
+    private boolean isEdge(int row, int col) {
+        return row == 0 || row == 11 || col == 0 || col == 11;
+    }
+
+    private boolean isInsideBord(int row, int col) {
+        return row >= 0 && row < 12 && col >= 0 && col < 12;
+    }
+
+    private boolean containsPosition(List<int[]> positions, int[] target) {
+        for (int[] position : positions) {
+            if (Arrays.equals(position, target)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isBetterTieBreak(List<int[]> candidate, List<int[]> currentBest, String computerPlayer) {
