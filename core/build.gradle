@@ -14,3 +14,11 @@ tasks.register('trainAi', JavaExec) {
   mainClass = 'com.janith.checkersgame.ai.SelfPlayTrainer'
   workingDir = rootProject.projectDir
 }
+
+tasks.register('evaluateAi', JavaExec) {
+  group = 'ai'
+  description = 'Evaluate trained model AI against base minimax. Args: --args="<games>"'
+  classpath = sourceSets.main.runtimeClasspath
+  mainClass = 'com.janith.checkersgame.ai.EvaluationMatchRunner'
+  workingDir = rootProject.projectDir
+}

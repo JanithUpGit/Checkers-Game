@@ -10,6 +10,7 @@ public class SelfPlayTrainer {
     private static final int DEFAULT_GAMES = 250;
     private static final int MAX_TURNS = 140;
     private static final double DEFAULT_LEARNING_RATE = 0.08;
+    private static final double TARGET_MARGIN_SCALE = 8.0;
     private static final String DEFAULT_OUTPUT_PATH = "ai-training/trained-evaluator.json";
 
     public static void main(String[] args) throws Exception {
@@ -33,11 +34,12 @@ public class SelfPlayTrainer {
         for (int game = 1; game <= games; game++) {
             GameRecord record = playGame(extractor);
             stats.record(record);
+            double computerTarget = stats.sideAdjustedTarget(record.scoreMargin);
             for (BoardFeatures features : record.computerPositions) {
-                evaluator.train(features, record.resultForComputer, learningRate);
+                evaluator.train(features, computerTarget, learningRate);
             }
             for (BoardFeatures features : record.humanPositions) {
-                evaluator.train(features, -record.resultForComputer, learningRate);
+                evaluator.train(features, -computerTarget, learningRate);
             }
             evaluator.recordTrainedGame();
 
@@ -59,6 +61,8 @@ public class SelfPlayTrainer {
         humanSide.setDifficulty(Computer.AiDifficulty.NORMAL);
         computerSide.setDecisionLoggingEnabled(false);
         humanSide.setDecisionLoggingEnabled(false);
+        computerSide.setTrainedEvaluatorEnabled(false);
+        humanSide.setTrainedEvaluatorEnabled(false);
 
         GameRecord record = new GameRecord();
         boolean computerTurn = true;
@@ -85,6 +89,7 @@ public class SelfPlayTrainer {
         int computerScore = bord.getScore(bord.player1);
         int humanScore = bord.getScore(bord.player2);
         record.turns = record.computerPositions.size() + record.humanPositions.size();
+        record.scoreMargin = computerScore - humanScore;
         if (computerScore == humanScore) {
             record.resultForComputer = 0;
         } else {
@@ -97,6 +102,7 @@ public class SelfPlayTrainer {
         List<BoardFeatures> computerPositions = new ArrayList<>();
         List<BoardFeatures> humanPositions = new ArrayList<>();
         double resultForComputer;
+        int scoreMargin;
         int turns;
     }
 
@@ -105,6 +111,7 @@ public class SelfPlayTrainer {
         int losses;
         int draws;
         int totalTurns;
+        int totalScoreMargin;
 
         void record(GameRecord record) {
             if (record.resultForComputer > 0) {
@@ -115,17 +122,32 @@ public class SelfPlayTrainer {
                 draws++;
             }
             totalTurns += record.turns;
+            totalScoreMargin += record.scoreMargin;
+        }
+
+        double sideAdjustedTarget(int scoreMargin) {
+            double adjustedMargin = scoreMargin - averageScoreMargin();
+            return Math.tanh(adjustedMargin / TARGET_MARGIN_SCALE);
+        }
+
+        double averageScoreMargin() {
+            int played = wins + losses + draws;
+            if (played == 0) {
+                return 0;
+            }
+            return totalScoreMargin / (double) played;
         }
 
         String format(int game, int totalGames, double learningRate, String outputPath) {
             double played = Math.max(1, game);
             return String.format(
-                "trained games: %d/%d | win: %.1f%% | loss: %.1f%% | draw: %.1f%% | lr: %.4f | avg turns: %.1f | checkpoint: %s",
+                "trained games: %d/%d | p1 win: %.1f%% | p2 win: %.1f%% | draw: %.1f%% | avg margin: %.2f | lr: %.4f | avg turns: %.1f | checkpoint: %s",
                 game,
                 totalGames,
                 wins * 100.0 / played,
                 losses * 100.0 / played,
                 draws * 100.0 / played,
+                averageScoreMargin(),
                 learningRate,
                 totalTurns / played,
                 outputPath

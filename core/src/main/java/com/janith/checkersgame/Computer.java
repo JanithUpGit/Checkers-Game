@@ -38,6 +38,7 @@ public class Computer extends Tools{
     private final LinearBoardEvaluator trainedEvaluator = new LinearBoardEvaluator();
     private String lastDecisionLog = "";
     private boolean decisionLoggingEnabled = true;
+    private boolean trainedEvaluatorEnabled = true;
 
     public boolean lastMovementIsTrap = false;
 
@@ -58,6 +59,10 @@ public class Computer extends Tools{
 
     public void setDecisionLoggingEnabled(boolean decisionLoggingEnabled) {
         this.decisionLoggingEnabled = decisionLoggingEnabled;
+    }
+
+    public void setTrainedEvaluatorEnabled(boolean trainedEvaluatorEnabled) {
+        this.trainedEvaluatorEnabled = trainedEvaluatorEnabled;
     }
 
     public List<int[]> findBestCapture(Bord bord , List<List<int[]>> autoCaptures,String attacker,String victim)throws Exception{
@@ -536,7 +541,9 @@ public class Computer extends Tools{
         score -= getLegalMovements(bord, humanPlayer, computerPlayer).size() * 6;
         score += trapPotentialScore(bord, computerPlayer, humanPlayer);
         score -= trapPotentialScore(bord, humanPlayer, computerPlayer);
-        score += trainedEvaluator.evaluate(bord, computerPlayer, humanPlayer);
+        if (trainedEvaluatorEnabled) {
+            score += trainedEvaluator.evaluate(bord, computerPlayer, humanPlayer);
+        }
         return score;
     }
 
