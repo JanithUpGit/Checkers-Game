@@ -14,6 +14,7 @@ public class Computer extends Tools{
     private static final int TRAP_NET_WEIGHT = 55;
     private static final int TRAP_SCORE_CAP = 180;
     private static final int TRAP_CAPTURE_SEARCH_LIMIT = 8;
+    private static final int DEFAULT_EXPLORATION_TOP_MOVES = 4;
     public enum AiDifficulty {
         EASY(1, 8),
         NORMAL(2, 12),
@@ -39,6 +40,9 @@ public class Computer extends Tools{
     private String lastDecisionLog = "";
     private boolean decisionLoggingEnabled = true;
     private boolean trainedEvaluatorEnabled = true;
+    private double explorationRate = 0.0;
+    private int explorationTopMoves = DEFAULT_EXPLORATION_TOP_MOVES;
+    private final Random random = new Random();
 
     public boolean lastMovementIsTrap = false;
 
@@ -49,6 +53,16 @@ public class Computer extends Tools{
         String lastMovementDid;
         boolean lastMovementIsCapture;
         List<int[]> lastDeletedPieces;
+    }
+
+    private static class ScoredMovement {
+        List<int[]> movement;
+        int score;
+
+        ScoredMovement(List<int[]> movement, int score) {
+            this.movement = movement;
+            this.score = score;
+        }
     }
 
     public void setDifficulty(AiDifficulty difficulty) {
@@ -63,6 +77,11 @@ public class Computer extends Tools{
 
     public void setTrainedEvaluatorEnabled(boolean trainedEvaluatorEnabled) {
         this.trainedEvaluatorEnabled = trainedEvaluatorEnabled;
+    }
+
+    public void setExploration(double explorationRate, int explorationTopMoves) {
+        this.explorationRate = Math.max(0.0, Math.min(1.0, explorationRate));
+        this.explorationTopMoves = Math.max(1, explorationTopMoves);
     }
 
     public List<int[]> findBestCapture(Bord bord , List<List<int[]>> autoCaptures,String attacker,String victim)throws Exception{
@@ -438,6 +457,7 @@ public class Computer extends Tools{
 
         int bestScore = Integer.MIN_VALUE;
         List<int[]> bestMovement = legalMovements.get(0);
+        List<ScoredMovement> scoredMovements = new ArrayList<>();
         List<List<int[]>> mandatoryCaptures = getMandatoryCaptures(bord, computerPlayer, humanPlayer);
         SimulationState savedState = saveSimulationState(bord);
 
@@ -445,6 +465,7 @@ public class Computer extends Tools{
             try {
                 applySearchMovement(bord, computerPlayer, humanPlayer, movement);
                 int score = minimax(bord, difficulty.depth - 1, false, computerPlayer, humanPlayer, Integer.MIN_VALUE, Integer.MAX_VALUE);
+                scoredMovements.add(new ScoredMovement(movement, score));
 
                 if (score > bestScore || (score == bestScore && isBetterTieBreak(movement, bestMovement, computerPlayer))) {
                     bestScore = score;
@@ -455,6 +476,14 @@ public class Computer extends Tools{
             } finally {
                 restoreSimulationState(bord, savedState);
             }
+        }
+
+        if (explorationRate > 0 && scoredMovements.size() > 1 && random.nextDouble() < explorationRate) {
+            scoredMovements.sort((first, second) -> Integer.compare(second.score, first.score));
+            int limit = Math.min(explorationTopMoves, scoredMovements.size());
+            ScoredMovement explored = scoredMovements.get(random.nextInt(limit));
+            bestMovement = explored.movement;
+            bestScore = explored.score;
         }
 
         lastDecisionLog = buildDecisionLog(bord, bestMovement, bestScore, mandatoryCaptures);

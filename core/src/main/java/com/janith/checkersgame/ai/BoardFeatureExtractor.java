@@ -25,8 +25,8 @@ public class BoardFeatureExtractor {
                 features.kings += piece.superPrivilege ? sign : 0;
                 features.center += sign * centerValue(row, col);
                 features.safety += sign * edgeValue(row, col);
-                features.promotion += sign * promotionValue(row, piece, bord.player1, bord.player2);
-                features.attack += sign * attackValue(row, piece, bord.player1, bord.player2);
+                features.promotion += sign * promotionValue(row, piece, bord.player1);
+                features.attack += sign * attackValue(row, piece, bord.player1);
             }
         }
 
@@ -57,30 +57,24 @@ public class BoardFeatureExtractor {
         return (row == 0 || row == BOARD_SIZE - 1 || col == 0 || col == BOARD_SIZE - 1) ? 1 : 0;
     }
 
-    private double promotionValue(int row, Piece piece, String player1, String player2) {
+    private double promotionValue(int row, Piece piece, String player1) {
         if (piece.superPrivilege) {
             return 0;
         }
         if (piece.team.equals(player1)) {
             return row;
         }
-        if (piece.team.equals(player2)) {
-            return BOARD_SIZE - 1 - row;
-        }
-        return 0;
+        return BOARD_SIZE - 1 - row;
     }
 
-    private double attackValue(int row, Piece piece, String player1, String player2) {
+    private double attackValue(int row, Piece piece, String player1) {
         if (piece.superPrivilege) {
             return 1;
         }
         if (piece.team.equals(player1)) {
             return row >= 6 ? 2 : row >= 4 ? 1 : 0;
         }
-        if (piece.team.equals(player2)) {
-            return row <= 5 ? 2 : row <= 7 ? 1 : 0;
-        }
-        return 0;
+        return row <= 5 ? 2 : row <= 7 ? 1 : 0;
     }
 
     private void normalize(BoardFeatures features) {

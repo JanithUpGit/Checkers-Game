@@ -10,6 +10,7 @@ public class SelfPlayTrainer {
     private static final int DEFAULT_GAMES = 250;
     private static final int MAX_TURNS = 140;
     private static final double DEFAULT_LEARNING_RATE = 0.08;
+    private static final double DEFAULT_EXPLORATION_RATE = 0.18;
     private static final double TARGET_MARGIN_SCALE = 8.0;
     private static final String DEFAULT_OUTPUT_PATH = "ai-training/trained-evaluator.json";
 
@@ -17,6 +18,7 @@ public class SelfPlayTrainer {
         int games = args.length > 0 ? Integer.parseInt(args[0]) : DEFAULT_GAMES;
         double learningRate = args.length > 1 ? Double.parseDouble(args[1]) : DEFAULT_LEARNING_RATE;
         String outputPath = args.length > 2 ? args[2] : DEFAULT_OUTPUT_PATH;
+        double explorationRate = args.length > 3 ? Double.parseDouble(args[3]) : DEFAULT_EXPLORATION_RATE;
 
         LinearBoardEvaluator evaluator = new LinearBoardEvaluator(LinearBoardEvaluator.Model.createDefault());
         BoardFeatureExtractor extractor = evaluator.getExtractor();
@@ -32,7 +34,7 @@ public class SelfPlayTrainer {
         }));
 
         for (int game = 1; game <= games; game++) {
-            GameRecord record = playGame(extractor);
+            GameRecord record = playGame(extractor, explorationRate);
             stats.record(record);
             double computerTarget = stats.sideAdjustedTarget(record.scoreMargin);
             for (BoardFeatures features : record.computerPositions) {
@@ -45,7 +47,7 @@ public class SelfPlayTrainer {
 
             if (game % 25 == 0 || game == games) {
                 evaluator.save(outputPath);
-                System.out.println(stats.format(game, games, learningRate, outputPath));
+                System.out.println(stats.format(game, games, learningRate, explorationRate, outputPath));
             }
         }
 
@@ -53,7 +55,7 @@ public class SelfPlayTrainer {
         System.out.println("saved trained evaluator: " + outputPath);
     }
 
-    private static GameRecord playGame(BoardFeatureExtractor extractor) throws Exception {
+    private static GameRecord playGame(BoardFeatureExtractor extractor, double explorationRate) throws Exception {
         Bord bord = new Bord("Computer", "janith");
         Computer computerSide = new Computer();
         Computer humanSide = new Computer();
@@ -63,6 +65,8 @@ public class SelfPlayTrainer {
         humanSide.setDecisionLoggingEnabled(false);
         computerSide.setTrainedEvaluatorEnabled(false);
         humanSide.setTrainedEvaluatorEnabled(false);
+        computerSide.setExploration(explorationRate, 4);
+        humanSide.setExploration(explorationRate, 4);
 
         GameRecord record = new GameRecord();
         boolean computerTurn = true;
@@ -138,10 +142,10 @@ public class SelfPlayTrainer {
             return totalScoreMargin / (double) played;
         }
 
-        String format(int game, int totalGames, double learningRate, String outputPath) {
+        String format(int game, int totalGames, double learningRate, double explorationRate, String outputPath) {
             double played = Math.max(1, game);
             return String.format(
-                "trained games: %d/%d | p1 win: %.1f%% | p2 win: %.1f%% | draw: %.1f%% | avg margin: %.2f | lr: %.4f | avg turns: %.1f | checkpoint: %s",
+                "trained games: %d/%d | p1 win: %.1f%% | p2 win: %.1f%% | draw: %.1f%% | avg margin: %.2f | lr: %.4f | explore: %.2f | avg turns: %.1f | checkpoint: %s",
                 game,
                 totalGames,
                 wins * 100.0 / played,
@@ -149,6 +153,7 @@ public class SelfPlayTrainer {
                 draws * 100.0 / played,
                 averageScoreMargin(),
                 learningRate,
+                explorationRate,
                 totalTurns / played,
                 outputPath
             );

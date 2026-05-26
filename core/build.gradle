@@ -9,7 +9,7 @@ dependencies {
 
 tasks.register('trainAi', JavaExec) {
   group = 'ai'
-  description = 'Train the hybrid checkers evaluator with self-play. Args: --args="<games> <learningRate> <outputPath>"'
+  description = 'Train the hybrid checkers evaluator with self-play. Args: --args="<games> <learningRate> <outputPath> <explorationRate>"'
   classpath = sourceSets.main.runtimeClasspath
   mainClass = 'com.janith.checkersgame.ai.SelfPlayTrainer'
   workingDir = rootProject.projectDir

@@ -38,9 +38,18 @@ public class LinearBoardEvaluator {
         if (!isEnabled()) {
             return 0;
         }
-        double value = predict(extractor.extract(bord, player, opponent));
+        double value = perspectiveValue(bord, player, opponent);
         int score = (int) Math.round(value * SCORE_SCALE);
         return Math.max(-SCORE_CAP, Math.min(SCORE_CAP, score));
+    }
+
+    public double perspectiveValue(Bord bord, String player, String opponent) {
+        if (!isEnabled()) {
+            return 0;
+        }
+        double playerValue = predict(extractor.extract(bord, player, opponent));
+        double opponentValue = predict(extractor.extract(bord, opponent, player));
+        return Math.max(-1.0, Math.min(1.0, (playerValue - opponentValue) * 0.5));
     }
 
     public double predict(BoardFeatures features) {
